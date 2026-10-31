@@ -4,6 +4,7 @@ import { PlatformModule } from '@lark-apaas/fullstack-nestjs-core';
 
 import { GlobalExceptionFilter } from './common/filters/exception.filter';
 import { ViewModule } from './modules/view/view.module';
+import { LibraryModule } from './modules/library/library.module';
 
 @Module({
   imports: [
@@ -11,6 +12,7 @@ import { ViewModule } from './modules/view/view.module';
     PlatformModule.forRoot(),
     // ====== @route-section: business-modules START ======
     // Place all business modules here.Do NOT add fallback modules here.
+    LibraryModule,
     // ====== @route-section: business-modules END ======
 
     // ⚠️ @route-order: last

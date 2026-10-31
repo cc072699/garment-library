@@ -1,0 +1,53 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
+import { NeedLogin } from '@lark-apaas/fullstack-nestjs-core';
+import type { Request } from 'express';
+import { AssetDto, CoverDto, ListDto, StyleDto } from './library.dto';
+import { LibraryService } from './library.service';
+
+@Controller('api/library')
+@NeedLogin()
+export class LibraryController {
+  constructor(private readonly library: LibraryService) {}
+
+  private user(req: Request): string {
+    const userId: string | undefined = req.userContext.userId;
+    if (!userId) throw new UnauthorizedException('请登录后使用服装资料库');
+    return userId;
+  }
+
+  @Get('config')
+  config(@Req() req: Request) { return this.library.config(this.user(req)); }
+
+  @Get('stats')
+  stats(@Req() req: Request) { return this.library.stats(this.user(req)); }
+
+  @Get('styles')
+  list(@Req() req: Request, @Query() query: ListDto) {
+    return this.library.list(this.user(req), query);
+  }
+
+  @Post('styles')
+  create(@Req() req: Request, @Body() body: StyleDto) {
+    return this.library.create(this.user(req), body);
+  }
+
+  @Get('styles/:id')
+  detail(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    return this.library.detail(this.user(req), id);
+  }
+
+  @Put('styles/:id')
+  update(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body() body: StyleDto) {
+    return this.library.update(this.user(req), id, body);
+  }
+
+  @Post('styles/:id/assets')
+  attach(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body() body: AssetDto) {
+    return this.library.attach(this.user(req), id, body);
+  }
+
+  @Patch('styles/:id/cover')
+  cover(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body() body: CoverDto) {
+    return this.library.cover(this.user(req), id, body.assetId);
+  }
+}

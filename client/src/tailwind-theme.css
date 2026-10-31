@@ -15,15 +15,15 @@
   --card-foreground: hsl(220 14% 14%);
   --popover: hsl(0 0% 100%);
   --popover-foreground: hsl(220 14% 14%);
-  --primary: hsl(221 83% 53%);
+  --primary: hsl(95, 24%, 38%);
   --primary-foreground: hsl(220 14% 98%);
-  --secondary: hsl(220 14% 96%);
+  --secondary: hsl(85, 25%, 95%);
   --secondary-foreground: hsl(220 14% 14%);
-  --muted: hsl(220 14% 96%);
-  --muted-foreground: hsl(218 7% 59%);
-  --accent: hsl(220 14% 96%);
+  --muted: hsl(85, 25%, 95%);
+  --muted-foreground: hsl(90, 8%, 52%);
+  --accent: hsl(85, 25%, 95%);
   --accent-foreground: hsl(220 14% 14%);
-  --info: hsl(221 83% 53%);
+  --info: hsl(95, 24%, 38%);
   --info-foreground: hsl(230 100% 98%);
   --destructive: hsl(2 84% 62%);
   --destructive-foreground: hsl(0 0% 100%);
@@ -31,29 +31,29 @@
   --success-foreground: hsl(115 77% 97%);
   --warning: hsl(26 90% 49%);
   --warning-foreground: hsl(33 100% 96%);
-  --border: hsl(220 14% 89%);
-  --input: hsl(220 14% 89%);
-  --ring: hsl(221 83% 53%);
+  --border: hsl(88, 20%, 87%);
+  --input: hsl(88, 20%, 87%);
+  --ring: hsl(95, 24%, 38%);
   --chart-1: hsl(222 82% 56%);
   --chart-2: hsl(174 77% 46%);
   --chart-3: hsl(46 100% 52%);
   --chart-4: hsl(27 92% 49%);
   --chart-5: hsl(292 54% 76%);
-  --sidebar: hsl(220 14% 96%);
+  --sidebar: hsl(85, 25%, 95%);
   --sidebar-foreground: hsl(220 14% 14%);
-  --sidebar-primary: hsl(221 83% 53%);
+  --sidebar-primary: hsl(95, 24%, 38%);
   --sidebar-primary-foreground: hsl(220 14% 98%);
   --sidebar-accent: hsl(222 100% 94%);
-  --sidebar-accent-foreground: hsl(221 83% 53%);
-  --sidebar-border: hsl(220 14% 89%);
-  --sidebar-ring: hsl(221 83% 53%);
+  --sidebar-accent-foreground: hsl(95, 24%, 38%);
+  --sidebar-border: hsl(88, 20%, 87%);
+  --sidebar-ring: hsl(95, 24%, 38%);
 
   /* Computed borders using hsl relative color syntax */
-  --primary-border: hsl(from hsl(221 83% 53%) h s calc(l + var(--opaque-button-border-intensity)));
-  --secondary-border: hsl(from hsl(220 14% 96%) h s calc(l + var(--opaque-button-border-intensity)));
+  --primary-border: hsl(from hsl(95, 24%, 38%) h s calc(l + var(--opaque-button-border-intensity)));
+  --secondary-border: hsl(from hsl(85, 25%, 95%) h s calc(l + var(--opaque-button-border-intensity)));
   --destructive-border: hsl(from hsl(2 84% 62%) h s calc(l + var(--opaque-button-border-intensity)));
-  --accent-border: hsl(from hsl(220 14% 96%) h s calc(l + var(--opaque-button-border-intensity)));
-  --muted-border: hsl(from hsl(220 14% 96%) h s calc(l + var(--opaque-button-border-intensity)));
+  --accent-border: hsl(from hsl(85, 25%, 95%) h s calc(l + var(--opaque-button-border-intensity)));
+  --muted-border: hsl(from hsl(85, 25%, 95%) h s calc(l + var(--opaque-button-border-intensity)));
   --font-sans:
     'LarkHackSafariFont', 'LarkEmojiFont', 'LarkChineseQuote', '-apple-system',
     'BlinkMacSystemFont', 'Helvetica Neue', 'Tahoma', 'PingFang SC',

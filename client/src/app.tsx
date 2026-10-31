@@ -1,18 +1,21 @@
 import React from 'react';
 import { Route, Routes } from 'react-router-dom';
 
-// This is a temporary placeholder component from spark-framework
-import { Welcome } from '@lark-apaas/client-toolkit/components/Welcome';
-
-import Layout from './components/Layout';
+import { LibraryLayout } from './pages/library/LibraryLayout';
+import LibraryPage from './pages/library';
+import StyleDetail from './pages/library/StyleDetail';
+import ImageSearch from './pages/library/ImageSearch';
+import StoragePage from './pages/library/StoragePage';
 import NotFound from './pages/NotFound/NotFound';
 
 const RoutesComponent = () => {
   return (
     <Routes>
-      <Route element={<Layout />}>
-        {/* This Welcome component should be replaced with the actual home page content */}
-        <Route index element={<Welcome />} />
+      <Route element={<LibraryLayout />}>
+        <Route index element={<LibraryPage />} />
+        <Route path="styles/:id" element={<StyleDetail />} />
+        <Route path="image-search" element={<ImageSearch />} />
+        <Route path="storage" element={<StoragePage />} />
       </Route>
       <Route path="*" element={<NotFound />} />
     </Routes>

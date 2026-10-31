@@ -1,8 +1,64 @@
-/* 前后端共享的类型写在这里 */
+export const CATEGORIES = ['背心', '衬衫', 'T恤', '西装', '外套', '裤装', '裙装', '其他'] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const GENDERS = ['女装', '男装', '中性', '童装', '未分类'] as const;
+export type Gender = (typeof GENDERS)[number];
+export const STYLE_STATUSES = ['draft', 'ready', 'archived'] as const;
+export type StyleStatus = (typeof STYLE_STATUSES)[number];
+export const STYLE_STATUS_LABELS: Record<StyleStatus, string> = {
+  draft: '资料整理中', ready: '可参考复用', archived: '已归档',
+};
+export const ASSET_KINDS = ['garment', 'design', 'detail', 'print', 'embroidery', 'pattern', 'craft', 'other'] as const;
+export type AssetKind = (typeof ASSET_KINDS)[number];
+export const ASSET_KIND_LABELS: Record<AssetKind, string> = {
+  garment: '成衣图', design: '款式图', detail: '细节图', print: '印花资料',
+  embroidery: '绣花资料', pattern: '纸样文件', craft: '工艺资料', other: '其他资料',
+};
+export const STORAGE_KINDS = ['app', 'drive'] as const;
+export type StorageKind = (typeof STORAGE_KINDS)[number];
+export const isAssetKind = (v: string): v is AssetKind => (ASSET_KINDS as readonly string[]).includes(v);
+export const isStorageKind = (v: string): v is StorageKind => (STORAGE_KINDS as readonly string[]).includes(v);
+export const isStyleStatus = (v: string): v is StyleStatus => (STYLE_STATUSES as readonly string[]).includes(v);
 
-// 固定取值（状态、类型等）在这里定义一次，前后端都从这里导入，不另写取值数组或守卫：
-// export const RECORD_TYPES = ['meeting', 'memo'] as const;
-// export type RecordType = (typeof RECORD_TYPES)[number];
-// export const isRecordType = (v: string): v is RecordType =>
-//   (RECORD_TYPES as readonly string[]).includes(v);
-// export const RECORD_TYPE_LABELS: Record<RecordType, string> = { meeting: '会议', memo: '备忘' };
+export interface DxfPoint { x: number; y: number }
+export interface DxfPath { layer: string; closed: boolean; points: DxfPoint[] }
+export interface DxfLabel { x: number; y: number; text: string; height: number; layer: string }
+export interface DxfBlock { name: string; paths: DxfPath[]; labels: DxfLabel[] }
+export interface DxfPreview {
+  version: string; encoding: string; blocks: DxfBlock[]; layers: string[]; warnings: string[];
+}
+export interface StyleInput {
+  code: string; name: string; category: string; gender: string;
+  season: string; sizes: string; material: string; color: string;
+  tags: string; notes: string; status: StyleStatus;
+}
+export interface GarmentStyle extends StyleInput {
+  id: string; coverAssetId: string | null; coverUrl: string | null;
+  assetCount: number; imageCount: number; patternCount: number;
+  updatedAt: string; createdAt: string;
+}
+export interface AssetInput {
+  name: string; kind: AssetKind; extension: string; mimeType: string; bytes: number;
+  storage: StorageKind; filePath: string; bucketId: string;
+  driveUrl: string; version: string; notes: string; sha256: string;
+  preview: DxfPreview | null; previewError: string;
+}
+export interface GarmentAsset extends AssetInput {
+  id: string; styleId: string; url: string | null; createdAt: string;
+}
+export interface StyleDetail { style: GarmentStyle; assets: GarmentAsset[] }
+export interface LibraryQuery {
+  q?: string; category?: string; gender?: string; status?: string;
+  hasImage?: string; page?: number; pageSize?: number;
+}
+export interface LibraryList {
+  items: GarmentStyle[]; total: number; page: number; pageSize: number;
+}
+export interface LibraryStats {
+  styles: number; images: number; patterns: number; assets: number; bytes: number;
+  withoutImages: number; driveFiles: number; appFiles: number;
+}
+export interface LibraryConfig { bucketId: string; uploadPrefix: string }
+export interface ImageAnalysis {
+  category: string; gender: string; tags: string; color: string; description: string;
+}
+export interface CoverInput { assetId: string }

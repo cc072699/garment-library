@@ -1,0 +1,114 @@
+import { axiosForBackend } from '@lark-apaas/client-toolkit/utils/getAxiosForBackend';
+import { logger } from '@lark-apaas/client-toolkit/logger';
+import { getDataloom } from '@lark-apaas/client-toolkit/dataloom';
+import { capabilityClient } from '@lark-apaas/client-toolkit';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig, LibraryList,
+  LibraryQuery, LibraryStats, StyleDetail, StyleInput,
+} from '@shared/api.interface';
+import { parseDxfBytes } from '@client/src/pages/library/dxf';
+
+async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, data?: unknown, params?: object): Promise<T> {
+  try {
+    const response = await axiosForBackend<T>({ method, url, data, params, timeout: 20000 });
+    if (response.status === 403) throw new Error('当前账号没有操作权限');
+    return response.data;
+  } catch (error) {
+    if (typeof error === 'object' && error && 'response' in error) {
+      const response: unknown = error.response;
+      if (typeof response === 'object' && response && 'status' in response && response.status===403) {
+        const denied = new Error('当前账号没有操作权限');
+        Reflect.set(denied, 'cause', error);
+        throw denied;
+      }
+    }
+    logger.error('服装资料库请求失败', error);
+    throw error;
+  }
+}
+
+const root = '/api/library';
+export const useLibrary = (query: LibraryQuery) => useQuery({
+  queryKey: ['library', 'styles', query],
+  retry: 1,
+  queryFn: () => request<LibraryList>('GET', `${root}/styles`, undefined, query),
+});
+export const useStats = () => useQuery({
+  retry: 1,
+  queryKey: ['library', 'stats'], queryFn: () => request<LibraryStats>('GET', `${root}/stats`),
+});
+export const useStyle = (id: string | undefined) => useQuery({
+  retry: 1,
+  queryKey: ['library', 'detail', id], enabled: !!id,
+  queryFn: () => request<StyleDetail>('GET', `${root}/styles/${id}`),
+});
+
+export function useStyleMutations() {
+  const cache = useQueryClient();
+  const refresh = () => cache.invalidateQueries({ queryKey: ['library'] });
+  const create = useMutation({
+    mutationFn: (body: StyleInput) => request<GarmentStyle>('POST', `${root}/styles`, body),
+    retry: false, onSuccess: refresh,
+  });
+  const update = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: StyleInput }) => request<GarmentStyle>('PUT', `${root}/styles/${id}`, body),
+    retry: false, onSuccess: refresh,
+  });
+  const attach = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: AssetInput }) => request<GarmentAsset>('POST', `${root}/styles/${id}/assets`, body),
+    retry: false, onSuccess: refresh,
+  });
+  const cover = useMutation({
+    mutationFn: ({ id, assetId }: { id: string; assetId: string }) => request<{ success: boolean }>('PATCH', `${root}/styles/${id}/cover`, { assetId }),
+    retry: false, onSuccess: refresh,
+  });
+  return { create, update, attach, cover };
+}
+
+// Schema 摘录卡：garment-image-tags / imageToJson / unary.
+// input.required = images (one File); output = category, gender, tags, color, description.
+// Client 侧即时辅助检索；原始 File 直接交插件，不先上传应用存储。
+// 禁止猜测尺码、成分；字段可能缺失，未知值保留为空。
+export function useImageAnalysis() {
+  return useMutation({
+    retry: false,
+    mutationFn: async (file: File): Promise<ImageAnalysis> => {
+      const output: unknown = await capabilityClient.load('garment-image-tags').call('imageToJson', { images: [file] });
+      if (!output || typeof output !== 'object') throw new Error('图片识别未返回有效内容，请重试');
+      const read = (key: string): string => key in output && typeof Reflect.get(output, key)==='string'
+        ? String(Reflect.get(output, key)) : '';
+      return { category: read('category'), gender: read('gender'), tags: read('tags'), color: read('color'), description: read('description') };
+    },
+  });
+}
+
+export async function prepareUpload(file: File): Promise<Pick<AssetInput, 'bytes' | 'extension' | 'mimeType' | 'filePath' | 'bucketId' | 'sha256' | 'preview' | 'previewError'>> {
+  if (file.size>20*1024*1024) throw new Error('MVP 单文件上限 20MB，请先添加较小样例');
+  const extension: string = file.name.split('.').pop()?.toLowerCase() || '';
+  const allowed = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'dxf', 'prj', 'zip', 'ai', 'dst', 'pes', 'plt'];
+  if (!allowed.includes(extension)) throw new Error(`暂不支持 .${extension} 文件`);
+  const bytes: ArrayBuffer = await file.arrayBuffer();
+  const hash: ArrayBuffer = await crypto.subtle.digest('SHA-256', bytes);
+  const sha256: string = [...new Uint8Array(hash)].map((n: number) => n.toString(16).padStart(2, '0')).join('');
+  let preview: AssetInput['preview'] = null;
+  let previewError = '';
+  if (extension==='dxf') {
+    try { preview = parseDxfBytes(bytes); }
+    catch (error) {
+      previewError = error instanceof Error ? error.message : 'DXF 预览失败，请使用本地 CAD 查看';
+      logger.warn('DXF 将仅保留原件，预览未成功', error);
+    }
+  }
+  const config: LibraryConfig = await request<LibraryConfig>('GET', `${root}/config`);
+  const dataloom = await getDataloom();
+  const result = await dataloom.storage.from(config.bucketId).uploadFile(file, {
+    filePath: `${config.uploadPrefix}${crypto.randomUUID()}/${file.name}`,
+    upsert: false, contentType: file.type || 'application/octet-stream',
+  });
+  if (result.error || !result.data) throw new Error('文件存储上传失败，请重试');
+  return {
+    bytes: file.size, extension, mimeType: file.type || 'application/octet-stream',
+    filePath: result.data.file_path, bucketId: result.data.bucket_id, sha256, preview, previewError,
+  };
+}

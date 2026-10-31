@@ -14,6 +14,7 @@ export const DxfViewer: React.FC<DxfViewerProps> = ({ preview, compact = false }
   const [selected, setSelected] = useState('all');
   const [zoom, setZoom] = useState(1);
   const [labels, setLabels] = useState(false);
+  const [allLines, setAllLines] = useState(false);
   const [hidden, setHidden] = useState<string[]>([]);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [drag, setDrag] = useState<{ x: number; y: number; px: number; py: number } | null>(null);
@@ -23,8 +24,10 @@ export const DxfViewer: React.FC<DxfViewerProps> = ({ preview, compact = false }
   const height = Math.ceil(visible.length/cols) * 260;
   const width = cols * 260;
   const paint = (block: DxfBlock, index: number) => {
-    const paths: DxfPath[] = block.paths.filter((p: DxfPath) => !hidden.includes(p.layer));
-    const [x0, y0, x1, y1] = bounds(block.paths);
+    const visiblePaths: DxfPath[] = block.paths.filter((p: DxfPath) => !hidden.includes(p.layer));
+    const closedPaths: DxfPath[] = visiblePaths.filter((p: DxfPath) => p.closed);
+    const paths: DxfPath[] = !allLines && closedPaths.length ? closedPaths : visiblePaths;
+    const [x0, y0, x1, y1] = bounds(paths);
     const scale = Math.min(220/Math.max(x1-x0, .001), 205/Math.max(y1-y0, .001));
     const px = (index%cols)*260+20+(220-(x1-x0)*scale)/2;
     const py = Math.floor(index/cols)*260+30+(205-(y1-y0)*scale)/2;
@@ -51,7 +54,7 @@ export const DxfViewer: React.FC<DxfViewerProps> = ({ preview, compact = false }
         <span className="w-10 text-center text-xs tabular-nums">{Math.round(zoom*100)}%</span>
         <Button size="icon" variant="ghost" aria-label="放大纸样" onClick={() => setZoom((z: number) => Math.min(5, z+.25))}><Plus /></Button>
         <Button size="icon" variant="ghost" aria-label="适配画布" onClick={reset}><Maximize /></Button>
-        <Button size="icon" variant="ghost" aria-label="重置纸样显示" onClick={() => { reset(); setHidden([]); setSelected('all'); }}><RotateCcw /></Button>
+        <Button size="icon" variant="ghost" aria-label="重置纸样显示" onClick={() => { reset(); setHidden([]); setSelected('all'); setAllLines(false); }}><RotateCcw /></Button>
       </div></div>}
     <div className={compact ? 'h-60 overflow-hidden' : 'h-[420px] cursor-grab overflow-hidden active:cursor-grabbing'}
       onPointerDown={compact ? undefined : (e: React.PointerEvent<HTMLDivElement>) => { e.currentTarget.setPointerCapture(e.pointerId); setDrag({ x: e.clientX, y: e.clientY, px: pan.x, py: pan.y }); }}
@@ -67,9 +70,10 @@ export const DxfViewer: React.FC<DxfViewerProps> = ({ preview, compact = false }
       {preview.layers.map((layer: string) => <Label key={layer} className="flex items-center gap-1.5 text-xs font-normal">
         <Checkbox aria-label={`显示图层 ${layer}`} checked={!hidden.includes(layer)} onCheckedChange={(value) =>
           setHidden((prev: string[]) => value ? prev.filter((v: string) => v!==layer) : [...prev, layer])} />{layer}</Label>)}
-      <Label className="ml-auto flex items-center gap-2 text-xs font-normal"><Checkbox checked={labels} onCheckedChange={(v) => setLabels(v===true)} />显示主要文字</Label>
+      <Label className="ml-auto flex items-center gap-2 text-xs font-normal"><Checkbox checked={allLines} onCheckedChange={(v) => setAllLines(v===true)} />显示全部线条</Label>
+      <Label className="flex items-center gap-2 text-xs font-normal"><Checkbox checked={labels} onCheckedChange={(v) => setLabels(v===true)} />显示主要文字</Label>
     </div><p className="border-t border-[#dce3dc] px-4 py-2.5 text-xs leading-relaxed text-[#778278]">
-      各纸样块分别适配显示，非生产比例。{preview.version} · {preview.encoding}。{preview.warnings.join('；')}
+      默认优先显示闭合轮廓，可切换全部线条；各块分别适配，非生产比例。{preview.version} · {preview.encoding}。{preview.warnings.join('；')}
     </p></>}
   </div>;
 };

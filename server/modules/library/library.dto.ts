@@ -2,7 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, ValidateNested, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min,
 } from 'class-validator';
-import { ASSET_KINDS, STORAGE_KINDS, STYLE_STATUSES } from '@shared/api.interface';
+import { ASSET_KINDS, STORAGE_KINDS, STYLE_STATUSES, REQUIRED_KINDS } from '@shared/api.interface';
 import type { AssetInput, CoverInput, DxfPreview, LibraryQuery, StyleInput } from '@shared/api.interface';
 
 export class StyleDto implements StyleInput {
@@ -39,6 +39,9 @@ export class ErpImportDto {
   @IsBoolean() updateExisting!: boolean;
 }
 export class ListDto implements LibraryQuery {
+  @IsOptional() @IsIn(['styles','patterns','documents']) section?: 'styles' | 'patterns' | 'documents';
+  @IsOptional() @IsIn(['all','incomplete','complete','archived']) state?: 'all' | 'incomplete' | 'complete' | 'archived';
+  @IsOptional() @IsString() @MaxLength(80) collection?: string;
   @IsOptional() @IsString() @MaxLength(200) q?: string;
   @IsOptional() @IsString() @MaxLength(100) category?: string;
   @IsOptional() @IsString() @MaxLength(100) gender?: string;
@@ -71,4 +74,26 @@ export class AssetDto implements AssetInput {
 }
 export class CoverDto implements CoverInput {
   @IsUUID() assetId!: string;
+}
+
+export class SettingsDto {
+  @IsString() @IsNotEmpty() @MaxLength(120) name!: string;
+  @IsString() @MaxLength(400) description!: string;
+  @IsArray() @IsString({each:true}) @ArrayMinSize(1) @ArrayMaxSize(4) @IsIn(REQUIRED_KINDS,{each:true})
+  requiredKinds!: string[];
+}
+export class CollectionDto {
+  @IsString() @IsNotEmpty() @MaxLength(120) name!: string;
+  @IsString() @MaxLength(100) category!: string;
+  @IsString() @MaxLength(120) brand!: string;
+  @IsString() @MaxLength(100) season!: string;
+  @IsString() @MaxLength(100) gender!: string;
+}
+export class BatchDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all',{each:true}) ids!: string[];
+  @IsIn(['draft','archived']) status!: 'draft'|'archived';
+}
+export class ActivityQueryDto {
+  @IsOptional() @IsUUID() styleId?: string;
+  @IsOptional() @Type(()=>Number) @IsInt() @Min(1) page?: number;
 }

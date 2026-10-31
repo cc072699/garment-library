@@ -1,3 +1,5 @@
+import { WorkspaceService } from './workspace.service';
+import { SettingsDto, CollectionDto, BatchDto, ActivityQueryDto } from './library.dto';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { NeedLogin } from '@lark-apaas/fullstack-nestjs-core';
 import type { Request } from 'express';
@@ -7,13 +9,26 @@ import { LibraryService } from './library.service';
 @Controller('api/library')
 @NeedLogin()
 export class LibraryController {
-  constructor(private readonly library: LibraryService) {}
+  constructor(private readonly library: LibraryService, private readonly workspace: WorkspaceService) {}
 
   private user(req: Request): string {
     const userId: string | undefined = req.userContext.userId;
     if (!userId) throw new UnauthorizedException('请登录后使用服装资料库');
     return userId;
   }
+
+  @Get('overview')
+  overview(@Req() req: Request) {return this.workspace.overview(this.user(req));}
+  @Put('settings')
+  settings(@Req() req: Request,@Body() body:SettingsDto){return this.workspace.saveSettings(this.user(req),body);}
+  @Post('collections')
+  addCollection(@Req() req:Request,@Body() body:CollectionDto){return this.workspace.saveCollection(this.user(req),undefined,body);}
+  @Put('collections/:id')
+  editCollection(@Req() req:Request,@Param('id',ParseUUIDPipe) id:string,@Body() body:CollectionDto){return this.workspace.saveCollection(this.user(req),id,body);}
+  @Get('activities')
+  activities(@Req() req:Request,@Query() query:ActivityQueryDto){return this.workspace.activities(this.user(req),query);}
+  @Post('batch')
+  batch(@Req() req:Request,@Body() body:BatchDto){return this.library.batch(this.user(req),body);}
 
   @Get('config')
   config(@Req() req: Request) { return this.library.config(this.user(req)); }

@@ -4,7 +4,7 @@ import { getDataloom } from '@lark-apaas/client-toolkit/dataloom';
 import { capabilityClient } from '@lark-apaas/client-toolkit';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig, LibraryList,
+  WorkspaceOverview, LibrarySettings, CollectionInput, ActivityList, ActivityQuery, BatchInput, BatchResult, AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig, LibraryList,
   LibraryQuery, LibraryStats, StyleDetail, StyleInput,
 } from '@shared/api.interface';
 
@@ -28,11 +28,13 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string,
 }
 
 const root = '/api/library';
-export const useLibrary = (query: LibraryQuery) => useQuery({
-  queryKey: ['library', 'styles', query], placeholderData: keepPreviousData,
+export const useLibrary = (query: LibraryQuery, enabled = true) => useQuery({
+  enabled, queryKey: ['library', 'styles', query], placeholderData: keepPreviousData,
   retry: 1,
   queryFn: () => request<LibraryList>('GET', `${root}/styles`, undefined, query),
 });
+export const useOverview = () => useQuery({queryKey:['library','overview'],retry:1,queryFn:()=>request<WorkspaceOverview>('GET',`${root}/overview`)});
+export const useActivities = (query:ActivityQuery) => useQuery({queryKey:['library','activities',query],retry:1,queryFn:()=>request<ActivityList>('GET',`${root}/activities`,undefined,query)});
 export const useFacets = () => useQuery({ queryKey: ['library', 'facets'], retry: 1, queryFn: () => request<LibraryFacets>('GET', `${root}/facets`) });
 
 export const useStats = () => useQuery({
@@ -69,7 +71,10 @@ export function useStyleMutations() {
     retry: false, onSuccess: refresh,
   });
   const importErp = useMutation({ mutationFn: (body: ErpImportInput) => request<ErpImportResult>('POST', `${root}/import`, body), retry: false, onSuccess: refresh });
-  return { create, update, attach, cover, editAsset, importErp };
+  const settings=useMutation({mutationFn:(body:LibrarySettings)=>request<LibrarySettings>('PUT',`${root}/settings`,body),retry:false,onSuccess:refresh});
+  const collection=useMutation({mutationFn:({id,body}:{id?:string;body:CollectionInput})=>request<{id:string}>(id?'PUT':'POST',id?`${root}/collections/${id}`:`${root}/collections`,body),retry:false,onSuccess:refresh});
+  const batch=useMutation({mutationFn:(body:BatchInput)=>request<BatchResult>('POST',`${root}/batch`,body),retry:false,onSuccess:refresh});
+  return { create, update, attach, cover, editAsset, importErp, settings, collection, batch };
 }
 
 // Schema 摘录卡：garment-image-tags / imageToJson / unary.

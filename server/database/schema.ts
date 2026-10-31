@@ -117,6 +117,68 @@ export const fileAttachmentArray = customType<{
   },
 });
 
+export const garmentActivity = pgTable("garment_activity", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  styleId: uuid("style_id"),
+  action: varchar("action", { length: 80 }).notNull(),
+  message: varchar("message", { length: 500 }).notNull(),
+  // System field: Creation time (auto-filled, do not modify)
+  createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Creator (auto-filled, do not modify)
+  createdBy: userProfile("_created_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+  // System field: Update time (auto-filled, do not modify)
+  updatedAt: customTimestamptz("_updated_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Updater (auto-filled, do not modify)
+  updatedBy: userProfile("_updated_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+}, (table) => [
+  index("garment_activity_style").on(table.styleId, table.createdAt),
+  foreignKey({
+    columns: [table.styleId],
+    foreignColumns: [garmentStyle.id],
+    name: "garment_activity_style_id_fkey",
+  }),
+]);
+
+export const garmentCollection = pgTable("garment_collection", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: varchar("name", { length: 120 }).notNull(),
+  category: varchar("category", { length: 100 }).notNull(),
+  brand: varchar("brand", { length: 120 }).notNull(),
+  season: varchar("season", { length: 100 }).notNull(),
+  gender: varchar("gender", { length: 100 }).notNull(),
+  // System field: Creation time (auto-filled, do not modify)
+  createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Creator (auto-filled, do not modify)
+  createdBy: userProfile("_created_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+  // System field: Update time (auto-filled, do not modify)
+  updatedAt: customTimestamptz("_updated_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Updater (auto-filled, do not modify)
+  updatedBy: userProfile("_updated_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+});
+
+export const garmentLibrarySettings = pgTable("garment_library_settings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: varchar("name", { length: 120 }).notNull().default('服装资料中心'),
+  description: varchar("description", { length: 400 }).notNull().default('成衣实拍、版型原件与尺寸工艺，按款号统一归档'),
+  requiredKinds: varchar("required_kinds", { length: 200 }).notNull().default('garment,pattern,size_sheet,craft'),
+  // System field: Creation time (auto-filled, do not modify)
+  createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Creator (auto-filled, do not modify)
+  createdBy: userProfile("_created_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+  // System field: Update time (auto-filled, do not modify)
+  updatedAt: customTimestamptz("_updated_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Updater (auto-filled, do not modify)
+  updatedBy: userProfile("_updated_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+}, (table) => [
+  // Complex index: CREATE UNIQUE INDEX garment_settings_owner ON garment_library_settings USING btree (((_created_by).user_id)),
+]);
+
 export const garmentAsset = pgTable("garment_asset", {
   id: uuid("id").primaryKey().defaultRandom(),
   styleId: uuid("style_id").notNull(),
@@ -189,5 +251,8 @@ export const garmentStyle = pgTable("garment_style", {
 ]);
 
 // table aliases
+export const garmentActivityTable = garmentActivity;
 export const garmentAssetTable = garmentAsset;
+export const garmentCollectionTable = garmentCollection;
+export const garmentLibrarySettingsTable = garmentLibrarySettings;
 export const garmentStyleTable = garmentStyle;

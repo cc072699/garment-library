@@ -1,3 +1,5 @@
+import { WorkspaceService } from './workspace.service';
+import { TOP_CATEGORIES, BOTTOM_CATEGORIES, assetFlags, missingKinds } from '@shared/library-domain';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { StyleDto } from './library.dto';
@@ -5,21 +7,21 @@ import {
   BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException,
 } from '@nestjs/common';
 import { DRIZZLE_DATABASE, FileService, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
-import { and, asc, count, desc, eq, exists, ilike, ne, notExists, or, sum, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, ilike, ne, not, notExists, or, sum, type SQL } from 'drizzle-orm';
 import { garmentAsset, garmentStyle } from '@server/database/schema';
-import { isAssetKind, isStorageKind, isStyleStatus } from '@shared/api.interface';
+import { REQUIRED_LABELS, isAssetKind, isStorageKind, isStyleStatus } from '@shared/api.interface';
 import type {
-  AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, DxfPreview, GarmentAsset, GarmentStyle, LibraryConfig, LibraryList,
+  RequiredKind, BatchInput, BatchResult, AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, DxfPreview, GarmentAsset, GarmentStyle, LibraryConfig, LibraryList,
   LibraryQuery, LibraryStats, StyleDetail, StyleInput,
 } from '@shared/api.interface';
 import { isDxfPreview } from '@shared/preview-validation';
 
 type StyleRow = typeof garmentStyle.$inferSelect;
 type AssetRow = typeof garmentAsset.$inferSelect;
-type StyleAssetRow = Pick<AssetRow, 'id' | 'styleId' | 'name' | 'extension' | 'kind' | 'storage' | 'filePath' | 'bucketId' | 'driveUrl'>;
+type StyleAssetRow = Pick<AssetRow, 'id' | 'styleId' | 'name' | 'extension' | 'kind' | 'storage' | 'filePath' | 'bucketId' | 'driveUrl' | 'version'>;
 const STYLE_ASSET_COLUMNS = { id: garmentAsset.id, styleId: garmentAsset.styleId, name: garmentAsset.name,
   extension: garmentAsset.extension, kind: garmentAsset.kind, storage: garmentAsset.storage,
-  filePath: garmentAsset.filePath, bucketId: garmentAsset.bucketId, driveUrl: garmentAsset.driveUrl };
+  filePath: garmentAsset.filePath, bucketId: garmentAsset.bucketId, driveUrl: garmentAsset.driveUrl, version: garmentAsset.version };
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 const FILE_EXTENSIONS = [...IMAGE_EXTENSIONS, 'pdf', 'dxf', 'prj', 'zip', 'ai', 'dst', 'pes', 'plt'];
 
@@ -29,6 +31,7 @@ export class LibraryService {
   constructor(
     @Inject(DRIZZLE_DATABASE) private readonly db: PostgresJsDatabase,
     @Inject(FileService) private readonly files: FileService,
+    private readonly workspace: WorkspaceService,
   ) {}
 
   async config(userId: string): Promise<LibraryConfig> {
@@ -78,13 +81,17 @@ export class LibraryService {
     };
   }
 
-  private async mapStyle(row: StyleRow, userId: string, loadedAssets?: StyleAssetRow[]): Promise<GarmentStyle> {
+  private async mapStyle(row: StyleRow, userId: string, loadedAssets?: StyleAssetRow[], required?: RequiredKind[]): Promise<GarmentStyle> {
     const assets: StyleAssetRow[] = loadedAssets ?? await this.db.select(STYLE_ASSET_COLUMNS).from(garmentAsset)
       .where(and(eq(garmentAsset.styleId, row.id), eq(garmentAsset.createdBy, userId)))
       .orderBy(desc(garmentAsset.createdAt));
     const images: StyleAssetRow[] = assets.filter((a: StyleAssetRow) => IMAGE_EXTENSIONS.includes(a.extension) && a.storage === 'app' && ['garment','design','detail','print','embroidery','other'].includes(a.kind));
     const cover: StyleAssetRow | undefined = images.find((a: StyleAssetRow) => a.id === row.coverAssetId) || images[0];
+    const requiredKinds=required || (await this.workspace.settings(userId)).requiredKinds;
+    const missing=missingKinds(assets,requiredKinds);
+    const pattern=assets.find((a)=>a.extension==='prj') || assets.find((a)=>['dxf','plt'].includes(a.extension));
     return {
+      isComplete:!missing.length, assetFlags:assetFlags(assets), patternVersion:pattern?.version || '', patternExtension:pattern?.extension || '',
       id: row.id, code: row.code, name: row.name, category: row.category, gender: row.gender,
       season: row.season, sizes: row.sizes, material: row.material, color: row.color,
       tags: row.tags, notes: row.notes, status: isStyleStatus(row.status) ? row.status : 'draft',
@@ -92,15 +99,11 @@ export class LibraryService {
       silhouette: row.silhouette || '', erpSource: row.erpSource || '',
       coverAssetId: row.coverAssetId, coverUrl: cover ? await this.assetUrl(cover) : null,
       assetCount: assets.length, imageCount: images.length,
-      patternCount: assets.filter((a: StyleAssetRow) => a.extension === 'dxf' || a.extension === 'prj').length,
+      patternCount: assets.filter((a: StyleAssetRow) => ['dxf','prj','plt'].includes(a.extension)).length,
       prjCount: assets.filter((a: StyleAssetRow) => a.extension === 'prj').length,
       pdfCount: assets.filter((a: StyleAssetRow) => a.extension === 'pdf').length,
       previewCount: assets.filter((a: StyleAssetRow) => a.kind === 'pattern_preview').length,
-      missingItems: [
-        images.length ? '' : '实拍图',
-        assets.some((a: StyleAssetRow) => a.extension === 'prj') ? '' : 'PRJ',
-        assets.some((a: StyleAssetRow) => a.kind === 'pattern_preview') ? '' : '版型预览图',
-      ].filter(Boolean),
+      missingItems: missing.map((kind)=>REQUIRED_LABELS[kind]),
       createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
     };
   }
@@ -109,7 +112,8 @@ export class LibraryService {
     const conditions: SQL[] = [eq(garmentStyle.createdBy, userId)];
     if (query.category) conditions.push(eq(garmentStyle.category, query.category));
     if (query.gender) conditions.push(eq(garmentStyle.gender, query.gender));
-    if (query.status) conditions.push(eq(garmentStyle.status, query.status));
+    if(query.state==='archived')conditions.push(eq(garmentStyle.status,'archived'));
+    else if (query.status) conditions.push(eq(garmentStyle.status, query.status));
     else conditions.push(ne(garmentStyle.status, 'archived'));
     if (query.brand) conditions.push(eq(garmentStyle.brand, query.brand));
     if (query.season) conditions.push(eq(garmentStyle.season, query.season));
@@ -132,15 +136,27 @@ export class LibraryService {
       ));
       conditions.push(query.hasImage === 'yes' ? exists(imageQuery) : notExists(imageQuery));
     }
-    if (query.completeness === 'missing') {
-      const prjQuery = this.db.select({ id: garmentAsset.id }).from(garmentAsset).where(and(
-        eq(garmentAsset.styleId, garmentStyle.id), eq(garmentAsset.createdBy, userId), eq(garmentAsset.extension, 'prj'),
-      ));
-      const previewQuery = this.db.select({ id: garmentAsset.id }).from(garmentAsset).where(and(
-        eq(garmentAsset.styleId, garmentStyle.id), eq(garmentAsset.createdBy, userId), eq(garmentAsset.kind, 'pattern_preview'),
-      ));
-      const missing = or(notExists(prjQuery), notExists(previewQuery));
-      if (missing) conditions.push(missing);
+    const required=(await this.workspace.settings(userId)).requiredKinds;
+    const present=(kind:RequiredKind)=>exists(this.db.select({id:garmentAsset.id}).from(garmentAsset).where(and(
+      eq(garmentAsset.styleId,garmentStyle.id),eq(garmentAsset.createdBy,userId),
+      kind==='garment'?and(or(...IMAGE_EXTENSIONS.map((ext)=>eq(garmentAsset.extension,ext))),or(...['garment','design','detail','print','embroidery','other'].map((v)=>eq(garmentAsset.kind,v)))):
+      kind==='pattern'?or(...['prj','dxf','plt'].map((v)=>eq(garmentAsset.extension,v))):
+      kind==='size_sheet'?eq(garmentAsset.kind,'size_sheet'):or(...['craft','embroidery','print'].map((v)=>eq(garmentAsset.kind,v))),
+    )));
+    const complete=and(...required.map(present));
+    if(query.state==='complete'&&complete)conditions.push(complete);
+    if((query.state==='incomplete'||query.completeness==='missing')&&complete)conditions.push(not(complete));
+    if(query.section==='patterns')conditions.push(present('pattern'));
+    if(query.section==='documents')conditions.push(or(present('size_sheet'),present('craft'))!);
+    if(query.collection){
+      if(['tops','bottoms','other'].includes(query.collection)){
+        const top=or(...TOP_CATEGORIES.map((v)=>eq(garmentStyle.category,v)))!;
+        const bottom=or(...BOTTOM_CATEGORIES.map((v)=>eq(garmentStyle.category,v)))!;
+        conditions.push(query.collection==='tops'?top:query.collection==='bottoms'?bottom:not(or(top,bottom)!));
+      }else{
+        const collection=await this.workspace.collection(userId,query.collection);
+        for(const key of ['category','brand','season','gender'] as const){if(collection[key])conditions.push(eq(garmentStyle[key],collection[key]));}
+      }
     }
     const page: number = query.page || 1;
     const pageSize: number = query.pageSize || 24;
@@ -152,7 +168,7 @@ export class LibraryService {
       or(...ids.map((id) => eq(garmentAsset.styleId, id))), eq(garmentAsset.createdBy, userId),
     )).orderBy(desc(garmentAsset.createdAt)) : [];
     return { items: await Promise.all(rows.map((row: StyleRow) => this.mapStyle(row, userId,
-      assets.filter((asset: StyleAssetRow) => asset.styleId === row.id)))), total, page, pageSize };
+      assets.filter((asset: StyleAssetRow) => asset.styleId === row.id),required))), total, page, pageSize };
   }
 
   async detail(userId: string, id: string): Promise<StyleDetail> {
@@ -180,6 +196,7 @@ export class LibraryService {
       .values({ ...input, createdBy: userId, updatedBy: userId })
       .onConflictDoNothing({ target: garmentStyle.code }).returning();
     if (!row) throw new ConflictException('该型号已存在。型号是唯一编号，请打开已有档案补充资料');
+    await this.workspace.record(userId,row.id,'create',`新建款式：${row.code}`);
     return this.mapStyle(row, userId);
   }
 
@@ -191,6 +208,7 @@ export class LibraryService {
     if (duplicate[0] && duplicate[0].id !== id) throw new ConflictException('款号已存在，请使用其他款号');
     const [row] = await this.db.update(garmentStyle).set({ ...input, updatedBy: userId, updatedAt: new Date() })
       .where(and(eq(garmentStyle.id, id), eq(garmentStyle.createdBy, userId))).returning();
+    await this.workspace.record(userId,id,'update',`更新款式档案：${row.code}`);
     return this.mapStyle(row, userId);
   }
 
@@ -245,6 +263,7 @@ export class LibraryService {
     }).returning();
     await this.db.update(garmentStyle).set({ updatedAt: new Date(), updatedBy: userId })
       .where(and(eq(garmentStyle.id, styleId), eq(garmentStyle.createdBy, userId)));
+    await this.workspace.record(userId,styleId,'upload',`添加资料：${row.name} · ${row.version}`);
     return this.mapAsset(row);
   }
 
@@ -258,6 +277,7 @@ export class LibraryService {
     }
     await this.db.update(garmentStyle).set({ coverAssetId: assetId, updatedAt: new Date(), updatedBy: userId })
       .where(and(eq(garmentStyle.id, styleId), eq(garmentStyle.createdBy, userId)));
+    await this.workspace.record(userId,styleId,'cover','更新款式封面');
     return { success: true };
   }
 
@@ -284,6 +304,7 @@ export class LibraryService {
     await this.db.update(garmentStyle).set({ updatedAt: new Date(), updatedBy: userId,
       ...(style.coverAssetId === assetId && body.kind === 'pattern_preview' ? { coverAssetId: null } : {}),
     }).where(and(eq(garmentStyle.id, styleId), eq(garmentStyle.createdBy, userId)));
+    await this.workspace.record(userId,styleId,'asset_update',`更新资料：${saved.name} · ${saved.version}`);
     return this.mapAsset(saved);
   }
 
@@ -311,11 +332,12 @@ export class LibraryService {
         if (existing) {
           await this.db.update(garmentStyle).set({ ...this.clean(input), updatedBy: userId, updatedAt: new Date() })
             .where(and(eq(garmentStyle.id, existing.id), eq(garmentStyle.createdBy, userId)));
+          await this.workspace.record(userId,existing.id,'import',`从 ERP 更新款式：${code}`);
           result.updated++;
         } else {
           const rows = await this.db.insert(garmentStyle).values({ ...this.clean(input), createdBy: userId, updatedBy: userId })
             .onConflictDoNothing({ target: garmentStyle.code }).returning({ id: garmentStyle.id });
-          if (rows.length) result.created++; else result.skipped++;
+          if (rows.length) {result.created++;await this.workspace.record(userId,rows[0].id,'import',`从 ERP 导入款式：${code}`);} else result.skipped++;
         }
       } catch (error) {
         this.logger.warn(`ERP import failed for ${code}: ${error instanceof Error ? error.message : String(error)}`);
@@ -323,6 +345,16 @@ export class LibraryService {
       }
     }
     return result;
+  }
+
+  async batch(userId:string,body:BatchInput):Promise<BatchResult>{
+    const ids=[...new Set(body.ids)];
+    const condition=and(eq(garmentStyle.createdBy,userId),or(...ids.map((id)=>eq(garmentStyle.id,id))));
+    const rows=await this.db.select({id:garmentStyle.id}).from(garmentStyle).where(condition);
+    if(rows.length!==ids.length)throw new NotFoundException('部分款式不存在或无权修改，请刷新后重试');
+    const changed=await this.db.update(garmentStyle).set({status:body.status,updatedAt:new Date(),updatedBy:userId}).where(condition).returning({id:garmentStyle.id});
+    for(const row of changed)await this.workspace.record(userId,row.id,body.status==='archived'?'archive':'restore',body.status==='archived'?'归档款式':'恢复款式');
+    return {updated:changed.length};
   }
 
   async stats(userId: string): Promise<LibraryStats> {
@@ -340,7 +372,7 @@ export class LibraryService {
     return {
       styles, assets, bytes: Number(bytes || 0), withoutImages,
       images: counts.filter((r) => IMAGE_EXTENSIONS.includes(r.extension)).reduce((n: number, r) => n + r.total, 0),
-      patterns: counts.filter((r) => r.extension === 'dxf' || r.extension === 'prj').reduce((n: number, r) => n + r.total, 0),
+      patterns: counts.filter((r) => ['dxf','prj','plt'].includes(r.extension)).reduce((n: number, r) => n + r.total, 0),
       driveFiles: counts.filter((r) => r.storage === 'drive').reduce((n: number, r) => n + r.total, 0),
       appFiles: counts.filter((r) => r.storage === 'app').reduce((n: number, r) => n + r.total, 0),
     };

@@ -38,6 +38,7 @@ export interface GarmentStyle extends StyleInput {
   assetCount: number; imageCount: number; patternCount: number;
   prjCount: number; pdfCount: number; previewCount: number; missingItems: string[];
   updatedAt: string; createdAt: string;
+  isComplete: boolean; assetFlags: RequiredKind[]; patternVersion: string; patternExtension: string;
 }
 export interface AssetInput {
   name: string; kind: AssetKind; extension: string; mimeType: string; bytes: number;
@@ -54,6 +55,9 @@ export interface LibraryQuery {
   brand?: string; season?: string; baseSize?: string; completeness?: string;
   hasImage?: string; page?: number; pageSize?: number;
   sort?: 'updated' | 'code' | 'created';
+  section?: 'styles' | 'patterns' | 'documents';
+  state?: 'all' | 'incomplete' | 'complete' | 'archived';
+  collection?: string;
 }
 export interface LibraryFacets { categories: string[]; brands: string[]; seasons: string[]; baseSizes: string[] }
 export interface AssetEditInput { name: string; kind: AssetKind; version: string; notes: string }
@@ -75,3 +79,21 @@ export interface ImageAnalysis {
   category: string; gender: string; tags: string; color: string; description: string;
 }
 export interface CoverInput { assetId: string }
+
+export const REQUIRED_KINDS = ['garment','pattern','size_sheet','craft'] as const;
+export type RequiredKind = (typeof REQUIRED_KINDS)[number];
+export const REQUIRED_LABELS: Record<RequiredKind,string> = { garment:'款式图片', pattern:'版型原件', size_sheet:'尺寸表', craft:'工艺资料' };
+export interface LibrarySettings { name: string; description: string; requiredKinds: RequiredKind[] }
+export interface CollectionInput { name: string; category: string; brand: string; season: string; gender: string }
+export interface LibraryCollection extends CollectionInput { id: string; system: boolean; count: number; coverUrl: string | null }
+export interface WorkspaceOverview {
+  settings: LibrarySettings;
+  totals: { styles: number; images: number; prj: number; incomplete: number; complete: number; archived: number };
+  collections: LibraryCollection[]; updatedAt: string | null;
+}
+export interface LibraryActivity { id: string; styleId: string | null; styleCode: string; action: string; message: string; createdAt: string }
+export interface BatchInput { ids: string[]; status: 'draft' | 'archived' }
+export interface BatchResult { updated: number }
+
+export interface ActivityQuery { styleId?: string; page?: number }
+export interface ActivityList { items: LibraryActivity[]; hasMore: boolean; page: number }

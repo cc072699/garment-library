@@ -15,7 +15,7 @@
   --card-foreground: hsl(220 14% 14%);
   --popover: hsl(0 0% 100%);
   --popover-foreground: hsl(220 14% 14%);
-  --primary: hsl(222, 100%, 60%);
+  --primary: hsl(160, 100%, 34%);
   --primary-foreground: hsl(220 14% 98%);
   --secondary: hsl(220, 14%, 96%);
   --secondary-foreground: hsl(220 14% 14%);
@@ -23,7 +23,7 @@
   --muted-foreground: hsl(220, 7%, 45%);
   --accent: hsl(220, 14%, 96%);
   --accent-foreground: hsl(220 14% 14%);
-  --info: hsl(222, 100%, 60%);
+  --info: hsl(160, 100%, 34%);
   --info-foreground: hsl(230 100% 98%);
   --destructive: hsl(2 84% 62%);
   --destructive-foreground: hsl(0 0% 100%);
@@ -33,7 +33,7 @@
   --warning-foreground: hsl(33 100% 96%);
   --border: hsl(220, 10%, 88%);
   --input: hsl(220, 10%, 88%);
-  --ring: hsl(222, 100%, 60%);
+  --ring: hsl(160, 100%, 34%);
   --chart-1: hsl(222 82% 56%);
   --chart-2: hsl(174 77% 46%);
   --chart-3: hsl(46 100% 52%);
@@ -41,15 +41,15 @@
   --chart-5: hsl(292 54% 76%);
   --sidebar: hsl(220, 14%, 96%);
   --sidebar-foreground: hsl(220 14% 14%);
-  --sidebar-primary: hsl(222, 100%, 60%);
+  --sidebar-primary: hsl(160, 100%, 34%);
   --sidebar-primary-foreground: hsl(220 14% 98%);
   --sidebar-accent: hsl(222 100% 94%);
-  --sidebar-accent-foreground: hsl(222, 100%, 60%);
+  --sidebar-accent-foreground: hsl(160, 100%, 34%);
   --sidebar-border: hsl(220, 10%, 88%);
-  --sidebar-ring: hsl(222, 100%, 60%);
+  --sidebar-ring: hsl(160, 100%, 34%);
 
   /* Computed borders using hsl relative color syntax */
-  --primary-border: hsl(from hsl(222, 100%, 60%) h s calc(l + var(--opaque-button-border-intensity)));
+  --primary-border: hsl(from hsl(160, 100%, 34%) h s calc(l + var(--opaque-button-border-intensity)));
   --secondary-border: hsl(from hsl(220, 14%, 96%) h s calc(l + var(--opaque-button-border-intensity)));
   --destructive-border: hsl(from hsl(2 84% 62%) h s calc(l + var(--opaque-button-border-intensity)));
   --accent-border: hsl(from hsl(220, 14%, 96%) h s calc(l + var(--opaque-button-border-intensity)));

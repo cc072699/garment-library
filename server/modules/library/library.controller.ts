@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
 import { NeedLogin } from '@lark-apaas/fullstack-nestjs-core';
 import type { Request } from 'express';
-import { AssetDto, CoverDto, ListDto, StyleDto } from './library.dto';
+import { AssetDto, AssetEditDto, ErpImportDto, CoverDto, ListDto, StyleDto } from './library.dto';
 import { LibraryService } from './library.service';
 
 @Controller('api/library')
@@ -17,6 +17,12 @@ export class LibraryController {
 
   @Get('config')
   config(@Req() req: Request) { return this.library.config(this.user(req)); }
+
+  @Get('facets')
+  facets(@Req() req: Request) { return this.library.facets(this.user(req)); }
+
+  @Post('import')
+  importErp(@Req() req: Request, @Body() body: ErpImportDto) { return this.library.importErp(this.user(req), body); }
 
   @Get('stats')
   stats(@Req() req: Request) { return this.library.stats(this.user(req)); }
@@ -44,6 +50,12 @@ export class LibraryController {
   @Post('styles/:id/assets')
   attach(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body() body: AssetDto) {
     return this.library.attach(this.user(req), id, body);
+  }
+
+  @Put('styles/:id/assets/:assetId')
+  editAsset(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string, @Body() body: AssetEditDto) {
+    return this.library.editAsset(this.user(req), id, assetId, body);
   }
 
   @Patch('styles/:id/cover')

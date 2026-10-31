@@ -1,55 +1,77 @@
-import React, { useDeferredValue, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Images, Loader2, Plus, RotateCcw, Search } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Filter, Grid2X2, List, Loader2, Plus, Search, Upload } from 'lucide-react';
 import { CATEGORIES, STYLE_STATUSES, STYLE_STATUS_LABELS } from '@shared/api.interface';
-import type { GarmentStyle, LibraryQuery } from '@shared/api.interface';
-import { useLibrary } from '@client/src/api/library';
+import type { LibraryQuery } from '@shared/api.interface';
+import { useFacets, useLibrary } from '@client/src/api/library';
 import { Button } from '@client/src/components/ui/button';
 import { Input } from '@client/src/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@client/src/components/ui/select';
+import { Image } from '@client/src/components/ui/image';
 import { getApiErrorMessage } from '@client/src/lib/api-error';
 import { StyleForm } from './StyleForm';
 import { StyleCard } from './StyleCard';
+import { FilterSelect } from './FilterSelect';
+import { ImportDialog } from './ImportDialog';
 
 const LibraryPage: React.FC = () => {
   const navigate = useNavigate();
-  const [q,setQ] = useState('');
-  const deferred = useDeferredValue(q);
-  const [category,setCategory] = useState('all');
-  const [status,setStatus] = useState('all');
-  const [images,setImages] = useState('all');
-  const [missing,setMissing] = useState(false);
-  const [brand,setBrand] = useState('');
-  const [season,setSeason] = useState('');
-  const [baseSize,setBaseSize] = useState('');
-  const [page,setPage] = useState(1);
-  const [creating,setCreating] = useState(false);
-  const query: LibraryQuery = { q: deferred || undefined, category: category==='all' ? undefined : category,
-    status: status==='all' ? undefined : status, hasImage: images==='all' ? undefined : images,
-    brand: useDeferredValue(brand) || undefined, season: useDeferredValue(season) || undefined,
-    baseSize: useDeferredValue(baseSize) || undefined, completeness: missing ? 'missing' : undefined, page,pageSize:24 };
+  const [params, setParams] = useSearchParams();
+  const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [filters, setFilters] = useState(false);
+  const search = params.get('q') || '';
+  const [debounced, setDebounced] = useState(search);
+  useEffect(() => { const timer = setTimeout(() => setDebounced(search), 300); return () => clearTimeout(timer); }, [search]);
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const sort = params.get('sort');
+  const query: LibraryQuery = { q: debounced || undefined, category: params.get('category') || undefined,
+    brand: params.get('brand') || undefined, season: params.get('season') || undefined, baseSize: params.get('baseSize') || undefined,
+    hasImage: params.get('hasImage') || undefined, status: params.get('status') || undefined,
+    sort: sort === 'code' || sort === 'created' ? sort : 'updated', page, pageSize: 24 };
   const library = useLibrary(query);
-  const reset = () => { setQ('');setCategory('all');setStatus('all');setImages('all');setBrand('');setSeason('');setBaseSize('');setMissing(false);setPage(1); };
-  return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">版型资料库</h1><p className="mt-1 text-xs text-muted-foreground">按 ERP 款号统一管理实拍图、PRJ 样板与配套资料</p></div><Button onClick={() => setCreating(true)}><Plus />新增款式</Button></div>
-    <section className="space-y-3 rounded-md border bg-white p-4">
-      <div className="flex flex-wrap gap-3"><div className="relative min-w-52 flex-1"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" /><Input aria-label="搜索款号或资料" className="pl-9" placeholder="搜索款号、名称、品牌、标签…" value={q} onChange={(e) => {setQ(e.target.value);setPage(1);}} /></div>
-        <Select value={category} onValueChange={(v) => {setCategory(v);setPage(1);}}><SelectTrigger className="w-36" aria-label="品类筛选"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">全部品类</SelectItem>{CATEGORIES.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select>
-        <Select value={status} onValueChange={(v) => {setStatus(v);setPage(1);}}><SelectTrigger className="w-36" aria-label="状态筛选"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">全部资料状态</SelectItem>{STYLE_STATUSES.map((v) => <SelectItem key={v} value={v}>{STYLE_STATUS_LABELS[v]}</SelectItem>)}</SelectContent></Select>
-        <Button variant="outline" onClick={reset}><RotateCcw />重置</Button></div>
-      <div className="flex flex-wrap items-center gap-3 border-t pt-3">
-        {[{label:'品牌',value:brand,set:setBrand},{label:'季节',value:season,set:setSeason},{label:'基码',value:baseSize,set:setBaseSize}].map((f) => <Input key={f.label} aria-label={`${f.label}筛选`} placeholder={f.label} className="w-32" value={f.value} onChange={(e) => {f.set(e.target.value);setPage(1);}} />)}
-        <Select value={images} onValueChange={(v) => {setImages(v);setPage(1);}}><SelectTrigger className="w-40" aria-label="图片筛选"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">全部图片状态</SelectItem><SelectItem value="yes">已上传图片</SelectItem><SelectItem value="no">缺少图片</SelectItem></SelectContent></Select>
-        <Button variant={missing ? 'secondary' : 'ghost'} aria-pressed={missing} onClick={() => {setMissing(!missing);setPage(1);}}>仅看缺少 PRJ / 预览图</Button>
-      </div>
-    </section>
-    <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground"><span>共 <strong className="text-foreground">{library.data?.total ?? '—'}</strong> 个版型</span><span>按最近更新排序</span></div>
-    {library.isLoading ? <div className="flex h-64 items-center justify-center gap-2 text-muted-foreground"><Loader2 className="size-5 animate-spin" />正在读取资料…</div> : library.error ?
-      <div className="rounded-md border bg-white p-10 text-center"><p className="text-sm text-destructive">{getApiErrorMessage(library.error,'读取失败')}</p><Button variant="outline" className="mt-4" onClick={() => library.refetch()}>重试</Button></div> : library.data?.items.length ?
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 2xl:grid-cols-6" data-ai-section-type="card-list">{library.data.items.map((style: GarmentStyle) => <StyleCard key={style.id} style={style} />)}</div> :
-      <div className="rounded-md border bg-white py-20 text-center"><Images className="mx-auto mb-4 size-8 text-muted-foreground" /><p className="text-sm">没有符合条件的款式</p><p className="mt-2 text-xs text-muted-foreground">可新增款式，或调整筛选条件。</p><Button variant="outline" className="mt-5" onClick={() => setCreating(true)}>新增款式</Button></div>}
-    {library.data && library.data.total>24 && <div className="flex items-center justify-center gap-4"><Button variant="outline" size="sm" disabled={page===1} onClick={() => setPage(page-1)}><ChevronLeft />上一页</Button><span className="text-xs">{page} / {Math.ceil(library.data.total/24)}</span><Button variant="outline" size="sm" disabled={page*24>=library.data.total} onClick={() => setPage(page+1)}>下一页<ChevronRight /></Button></div>}
-    {creating && <StyleForm open={creating} onOpenChange={setCreating} onSaved={(style) => navigate(`/styles/${style.id}`)} />}
+  const facets = useFacets();
+  const rows = params.get('view') === 'list';
+  const change = (key: string, value: string) => setParams((previous) => {
+    const next = new URLSearchParams(previous);
+    if (value && value !== 'all') next.set(key, value); else next.delete(key);
+    if (key !== 'page' && key !== 'view') next.delete('page');
+    return next;
+  }, { replace: true });
+  const active = ['brand','season','baseSize','hasImage','status'].filter((key) => params.has(key)).length;
+  const hasConditions = active > 0 || params.has('category') || !!search;
+  const reset = () => setParams(rows ? {view:'list'} : {}, {replace:true});
+  const select = (key: string, label: string, options: {value:string;label:string}[], all='全部') => <FilterSelect label={label} value={params.get(key) || 'all'} options={[{value:'all',label:all}, ...options]} onChange={(v) => change(key,v)} />;
+  const options = (items: string[]) => items.map((v) => ({value:v,label:v}));
+  return <div>
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-4"><h1 className="text-[20px] font-semibold">全部款式</h1>
+      <div className="flex gap-2"><Button variant="outline" onClick={() => setImporting(true)}><Upload />导入</Button><Button onClick={() => setCreating(true)}><Plus />新建款式</Button></div></div>
+    <div className="archive-toolbar">
+      <div className="archive-search"><Search /><Input aria-label="搜索款式" placeholder="搜索款号或名称" value={search} onChange={(e) => change('q',e.target.value)} /></div>
+      <div className="w-32">{select('category','品类',options([...new Set([...CATEGORIES,...(facets.data?.categories || [])])]),'全部品类')}</div>
+      <Button variant={filters || active ? 'secondary' : 'outline'} aria-expanded={filters} onClick={() => setFilters(!filters)}><Filter />筛选{active ? ` · ${active}` : ''}</Button>
+      {hasConditions && <Button variant="ghost" size="sm" onClick={reset}>清除条件</Button>}
+    </div>
+    {filters && <section className="archive-filter-panel" aria-label="更多筛选"><div className="archive-filter-grid">
+      {[['brand','品牌',facets.data?.brands || []],['season','季节',facets.data?.seasons || []],['baseSize','基码',facets.data?.baseSizes || []]].map(([key,label,items]) => <label key={String(key)}>{String(label)}{select(String(key),String(label),options(items as string[]))}</label>)}
+      <label>资料状态{select('status','资料状态',STYLE_STATUSES.map((v) => ({value:v,label:STYLE_STATUS_LABELS[v]})),'使用中')}</label>
+      <label>图片{select('hasImage','图片筛选',[{value:'yes',label:'已有图片'},{value:'no',label:'尚无图片'}])}</label>
+    </div>{facets.error && <p className="mt-3 text-xs text-destructive">筛选项加载失败<Button variant="ghost" size="sm" onClick={() => facets.refetch()}>重试</Button></p>}</section>}
+    <div className="archive-result-bar"><span aria-live="polite">{library.data ? `${library.data.total} 个款式` : '款式'} {library.isFetching && <Loader2 className="ml-2 inline size-3 animate-spin" />}</span>
+      <div className="flex items-center gap-2"><FilterSelect label="排序" value={query.sort || 'updated'} className="w-28 border-0 bg-transparent text-xs" options={[{value:'updated',label:'最近更新'},{value:'created',label:'最近新增'},{value:'code',label:'款号排序'}]} onChange={(v) => change('sort',v)} />
+        <Button size="icon" variant={rows ? 'ghost' : 'secondary'} aria-label="图片视图" aria-pressed={!rows} onClick={() => change('view','')}><Grid2X2 /></Button>
+        <Button size="icon" variant={rows ? 'secondary' : 'ghost'} aria-label="列表视图" aria-pressed={rows} onClick={() => change('view','list')}><List /></Button></div></div>
+    {library.error ? <div className="archive-empty"><p>{getApiErrorMessage(library.error,'暂时无法读取款式')}</p><Button variant="outline" onClick={() => library.refetch()}>重新加载</Button></div> :
+      library.isLoading ? <div className="archive-empty"><Loader2 className="size-5 animate-spin" /></div> :
+      !library.data?.items.length ? <div className="archive-empty"><p>{hasConditions ? '没有找到匹配的款式' : '还没有款式'}</p><Button variant="outline" onClick={() => hasConditions ? reset() : setCreating(true)}>{hasConditions ? '清除筛选' : '新建款式'}</Button></div> :
+      rows ? <ul className="archive-list">{library.data.items.map((style) => <li key={style.id} className="archive-list-row">
+        <Link state={{librarySearch:`?${params.toString()}`}} to={`/styles/${style.id}`} aria-label={`查看 ${style.code}`}>{style.coverUrl ? <Image src={style.coverUrl} alt={style.name} width={44} /> : <span className="block h-12 w-11 rounded bg-muted" />}</Link>
+        <div className="min-w-0"><Link className="block truncate text-sm font-medium" state={{librarySearch:`?${params.toString()}`}} to={`/styles/${style.id}`}>{style.code}</Link><p className="mt-1 truncate text-xs text-muted-foreground">{style.name !== style.code ? style.name : ''}</p></div>
+        <span className="archive-list-secondary truncate text-xs text-muted-foreground">{[style.brand,style.category].filter(Boolean).join(' · ')}</span>
+        <span className="archive-list-secondary text-xs text-muted-foreground">{style.season}</span><span className="text-right text-xs text-muted-foreground">{style.assetCount} 份资料</span>
+      </li>)}</ul> : <div className="archive-grid" data-ai-section-type="card-list">{library.data.items.map((style) => <StyleCard key={style.id} style={style} />)}</div>}
+    {library.data && library.data.total>24 && <div className="mt-7 flex items-center justify-center gap-4"><Button variant="outline" size="sm" disabled={page===1 || library.isPlaceholderData} onClick={() => change('page',String(page-1))}><ChevronLeft />上一页</Button><span className="text-xs text-muted-foreground">{page} / {Math.ceil(library.data.total/24)}</span><Button variant="outline" size="sm" disabled={page*24>=library.data.total || library.isPlaceholderData} onClick={() => change('page',String(page+1))}>下一页<ChevronRight /></Button></div>}
+    {creating && <StyleForm open onOpenChange={setCreating} onSaved={(style) => navigate(`/styles/${style.id}`)} />}
+    {importing && <ImportDialog onClose={() => setImporting(false)} />}
   </div>;
 };
 export default LibraryPage;

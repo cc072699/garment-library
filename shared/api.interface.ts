@@ -53,6 +53,15 @@ export interface LibraryQuery {
   q?: string; category?: string; gender?: string; status?: string;
   brand?: string; season?: string; baseSize?: string; completeness?: string;
   hasImage?: string; page?: number; pageSize?: number;
+  sort?: 'updated' | 'code' | 'created';
+}
+export interface LibraryFacets { categories: string[]; brands: string[]; seasons: string[]; baseSizes: string[] }
+export interface AssetEditInput { name: string; kind: AssetKind; version: string; notes: string }
+export interface ErpImportRow { code: string; values: Partial<Omit<StyleInput, 'code'>> }
+export interface ErpImportInput { rows: ErpImportRow[]; updateExisting: boolean }
+export interface ErpImportResult {
+  created: number; updated: number; skipped: number;
+  errors: { code: string; message: string }[];
 }
 export interface LibraryList {
   items: GarmentStyle[]; total: number; page: number; pageSize: number;

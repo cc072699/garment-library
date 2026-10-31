@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, ValidateNested, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min,
 } from 'class-validator';
 import { ASSET_KINDS, STORAGE_KINDS, STYLE_STATUSES } from '@shared/api.interface';
 import type { AssetInput, CoverInput, DxfPreview, LibraryQuery, StyleInput } from '@shared/api.interface';
@@ -23,6 +23,21 @@ export class StyleDto implements StyleInput {
   @IsString() @MaxLength(120) silhouette!: string;
   @IsString() @MaxLength(120) erpSource!: string;
 }
+export class AssetEditDto {
+  @IsString() @IsNotEmpty() @MaxLength(255) name!: string;
+  @IsString() @IsIn(ASSET_KINDS) kind!: 'garment' | 'design' | 'detail' | 'print' | 'embroidery' | 'pattern' | 'pattern_preview' | 'size_sheet' | 'craft' | 'other';
+  @IsString() @IsNotEmpty() @MaxLength(100) version!: string;
+  @IsString() @MaxLength(2000) notes!: string;
+}
+export class ErpRowDto {
+  @IsString() @IsNotEmpty() @MaxLength(120) code!: string;
+  @IsObject() values!: Partial<Omit<StyleInput, 'code'>>;
+}
+export class ErpImportDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true })
+  @Type(() => ErpRowDto) rows!: ErpRowDto[];
+  @IsBoolean() updateExisting!: boolean;
+}
 export class ListDto implements LibraryQuery {
   @IsOptional() @IsString() @MaxLength(200) q?: string;
   @IsOptional() @IsString() @MaxLength(100) category?: string;
@@ -33,6 +48,7 @@ export class ListDto implements LibraryQuery {
   @IsOptional() @IsString() @MaxLength(40) baseSize?: string;
   @IsOptional() @IsString() @IsIn(['missing']) completeness?: string;
   @IsOptional() @IsString() @IsIn(['yes', 'no']) hasImage?: string;
+  @IsOptional() @IsIn(['updated', 'code', 'created']) sort?: 'updated' | 'code' | 'created';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(48) pageSize?: number;
 }

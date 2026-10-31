@@ -2,16 +2,15 @@ import { axiosForBackend } from '@lark-apaas/client-toolkit/utils/getAxiosForBac
 import { logger } from '@lark-apaas/client-toolkit/logger';
 import { getDataloom } from '@lark-apaas/client-toolkit/dataloom';
 import { capabilityClient } from '@lark-apaas/client-toolkit';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig, LibraryList,
+  AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig, LibraryList,
   LibraryQuery, LibraryStats, StyleDetail, StyleInput,
 } from '@shared/api.interface';
-import { parseDxfBytes } from '@client/src/pages/library/dxf';
 
 async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, data?: unknown, params?: object): Promise<T> {
   try {
-    const response = await axiosForBackend<T>({ method, url, data, params, timeout: 20000 });
+    const response = await axiosForBackend<T>({ method, url, data, params, timeout: url.endsWith('/import') ? 120000 : 20000 });
     if (response.status === 403) throw new Error('当前账号没有操作权限');
     return response.data;
   } catch (error) {
@@ -30,10 +29,12 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string,
 
 const root = '/api/library';
 export const useLibrary = (query: LibraryQuery) => useQuery({
-  queryKey: ['library', 'styles', query],
+  queryKey: ['library', 'styles', query], placeholderData: keepPreviousData,
   retry: 1,
   queryFn: () => request<LibraryList>('GET', `${root}/styles`, undefined, query),
 });
+export const useFacets = () => useQuery({ queryKey: ['library', 'facets'], retry: 1, queryFn: () => request<LibraryFacets>('GET', `${root}/facets`) });
+
 export const useStats = () => useQuery({
   retry: 1,
   queryKey: ['library', 'stats'], queryFn: () => request<LibraryStats>('GET', `${root}/stats`),
@@ -63,7 +64,12 @@ export function useStyleMutations() {
     mutationFn: ({ id, assetId }: { id: string; assetId: string }) => request<{ success: boolean }>('PATCH', `${root}/styles/${id}/cover`, { assetId }),
     retry: false, onSuccess: refresh,
   });
-  return { create, update, attach, cover };
+  const editAsset = useMutation({
+    mutationFn: ({ id, assetId, body }: { id: string; assetId: string; body: AssetEditInput }) => request<GarmentAsset>('PUT', `${root}/styles/${id}/assets/${assetId}`, body),
+    retry: false, onSuccess: refresh,
+  });
+  const importErp = useMutation({ mutationFn: (body: ErpImportInput) => request<ErpImportResult>('POST', `${root}/import`, body), retry: false, onSuccess: refresh });
+  return { create, update, attach, cover, editAsset, importErp };
 }
 
 // Schema 摘录卡：garment-image-tags / imageToJson / unary.
@@ -84,22 +90,15 @@ export function useImageAnalysis() {
 }
 
 export async function prepareUpload(file: File): Promise<Pick<AssetInput, 'bytes' | 'extension' | 'mimeType' | 'filePath' | 'bucketId' | 'sha256' | 'preview' | 'previewError'>> {
-  if (file.size>20*1024*1024) throw new Error('MVP 单文件上限 20MB，请先添加较小样例');
+  if (file.size>20*1024*1024) throw new Error('单个文件不能超过 20MB');
   const extension: string = file.name.split('.').pop()?.toLowerCase() || '';
   const allowed = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'dxf', 'prj', 'zip', 'ai', 'dst', 'pes', 'plt'];
   if (!allowed.includes(extension)) throw new Error(`暂不支持 .${extension} 文件`);
   const bytes: ArrayBuffer = await file.arrayBuffer();
   const hash: ArrayBuffer = await crypto.subtle.digest('SHA-256', bytes);
   const sha256: string = [...new Uint8Array(hash)].map((n: number) => n.toString(16).padStart(2, '0')).join('');
-  let preview: AssetInput['preview'] = null;
-  let previewError = '';
-  if (extension==='dxf') {
-    try { preview = parseDxfBytes(bytes); }
-    catch (error) {
-      previewError = error instanceof Error ? error.message : 'DXF 预览失败，请使用本地 CAD 查看';
-      logger.warn('DXF 将仅保留原件，预览未成功', error);
-    }
-  }
+  const preview: AssetInput['preview'] = null;
+  const previewError = '';
   const config: LibraryConfig = await request<LibraryConfig>('GET', `${root}/config`);
   const dataloom = await getDataloom();
   const result = await dataloom.storage.from(config.bucketId).uploadFile(file, {

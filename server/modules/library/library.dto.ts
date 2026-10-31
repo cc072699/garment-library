@@ -1,9 +1,9 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, ValidateNested, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, ValidateNested, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
 } from 'class-validator';
 import { ASSET_KINDS, STORAGE_KINDS, STYLE_STATUSES, REQUIRED_KINDS } from '@shared/api.interface';
-import type { AssetInput, CoverInput, DxfPreview, LibraryQuery, StyleInput } from '@shared/api.interface';
+import type { AssetInput, CoverInput, DxfPreview, ImageAnalysis, LibraryQuery, StyleInput } from '@shared/api.interface';
 
 export class StyleDto implements StyleInput {
   @IsString() @IsNotEmpty() @MaxLength(120) code!: string;
@@ -43,6 +43,7 @@ export class ListDto implements LibraryQuery {
   @IsOptional() @IsIn(['all','incomplete','complete','archived']) state?: 'all' | 'incomplete' | 'complete' | 'archived';
   @IsOptional() @IsString() @MaxLength(80) collection?: string;
   @IsOptional() @IsString() @MaxLength(200) q?: string;
+  @IsOptional() @IsString() @MaxLength(500) tags?: string;
   @IsOptional() @IsString() @MaxLength(100) category?: string;
   @IsOptional() @IsString() @MaxLength(100) gender?: string;
   @IsOptional() @IsString() @IsIn(STYLE_STATUSES) status?: string;
@@ -71,6 +72,8 @@ export class AssetDto implements AssetInput {
   @IsString() @MaxLength(64) sha256!: string;
   @IsOptional() @IsObject() preview!: DxfPreview | null;
   @IsString() @MaxLength(2000) previewError!: string;
+  @IsOptional() @IsUUID() relatedAssetId?: string | null;
+  @IsOptional() @IsObject() aiAnalysis?: ImageAnalysis | null;
 }
 export class CoverDto implements CoverInput {
   @IsUUID() assetId!: string;
@@ -96,4 +99,20 @@ export class BatchDto {
 export class ActivityQueryDto {
   @IsOptional() @IsUUID() styleId?: string;
   @IsOptional() @Type(()=>Number) @IsInt() @Min(1) page?: number;
+}
+
+export class ImageAnalysisDto {
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/iu, { message: '图片哈希格式不正确' })
+  sourceSha256!: string;
+
+  @IsObject()
+  analysis!: ImageAnalysis;
+
+  @IsInt() @Min(0) @Max(600000)
+  durationMs!: number;
+
+  @IsOptional()
+  @IsIn(['success', 'confirmed'])
+  status?: 'success' | 'confirmed';
 }

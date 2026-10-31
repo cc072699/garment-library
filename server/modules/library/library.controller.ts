@@ -1,15 +1,26 @@
 import { WorkspaceService } from './workspace.service';
 import { SettingsDto, CollectionDto, BatchDto, ActivityQueryDto } from './library.dto';
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UnauthorizedException } from '@nestjs/common';
+import {
+  Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post,
+  Put, Query, Req, UnauthorizedException,
+} from '@nestjs/common';
 import { NeedLogin } from '@lark-apaas/fullstack-nestjs-core';
 import type { Request } from 'express';
-import { AssetDto, AssetEditDto, ErpImportDto, CoverDto, ListDto, StyleDto } from './library.dto';
+import {
+  AssetDto, AssetEditDto, ErpImportDto, CoverDto, ImageAnalysisDto, ListDto,
+  StyleDto,
+} from './library.dto';
 import { LibraryService } from './library.service';
+import { ImageAnalysisService } from './image-analysis.service';
 
 @Controller('api/library')
 @NeedLogin()
 export class LibraryController {
-  constructor(private readonly library: LibraryService, private readonly workspace: WorkspaceService) {}
+  constructor(
+    private readonly library: LibraryService,
+    private readonly workspace: WorkspaceService,
+    private readonly imageAnalysis: ImageAnalysisService,
+  ) {}
 
   private user(req: Request): string {
     const userId: string | undefined = req.userContext.userId;
@@ -35,6 +46,24 @@ export class LibraryController {
 
   @Get('facets')
   facets(@Req() req: Request) { return this.library.facets(this.user(req)); }
+
+  @Get('ai-analysis/:sourceSha256')
+  getImageAnalysis(
+    @Req() req: Request,
+    @Param('sourceSha256') sourceSha256: string,
+  ) {
+    this.user(req);
+    return this.imageAnalysis.find(sourceSha256);
+  }
+
+  @Post('ai-analysis')
+  @HttpCode(200)
+  saveImageAnalysis(
+    @Req() req: Request,
+    @Body() body: ImageAnalysisDto,
+  ) {
+    return this.imageAnalysis.save(this.user(req), body);
+  }
 
   @Post('import')
   importErp(@Req() req: Request, @Body() body: ErpImportDto) { return this.library.importErp(this.user(req), body); }

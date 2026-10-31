@@ -7,7 +7,9 @@ import { FileUp, ImagePlus, Loader2, Link2, CheckCircle2, AlertCircle, File } fr
 import { toast } from 'sonner';
 import { ASSET_KINDS, ASSET_KIND_LABELS } from '@shared/api.interface';
 import type { AssetInput, AssetKind, GarmentAsset } from '@shared/api.interface';
-import { prepareUpload, useStyleMutations } from '@client/src/api/library';
+import {
+  analyzeImage, prepareUpload, useStyleMutations,
+} from '@client/src/api/library';
 import { getApiErrorMessage } from '@client/src/lib/api-error';
 import { Button } from '@client/src/components/ui/button';
 import { Input } from '@client/src/components/ui/input';
@@ -22,6 +24,7 @@ const schema = z.object({
   source: z.enum(['app', 'drive']), kind: z.enum(ASSET_KINDS), version: z.string().trim().min(1, '请填写版本'),
   notes: z.string().max(2000), files: z.array(z.instanceof(globalThis.File)).max(20, '每批最多20个文件'),
   driveUrl: z.string().max(2000), name: z.string().max(255),
+  relatedAssetId: z.string(),
 });
 type Values = z.infer<typeof schema>;
 interface UploadDialogProps { styleId: string; open: boolean; onOpenChange: (open: boolean) => void; initialKind?: AssetKind; styleCode?: string; existingAssets?: GarmentAsset[] }
@@ -31,10 +34,15 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ styleId, open, onOpe
   const api = useStyleMutations();
   const [progress,setProgress]=useState({done:0,total:0});
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: {
-    source: 'app', kind: initialKind, version: 'V1', notes: '', files: [], driveUrl: '', name: '',
+    source: 'app', kind: initialKind, version: 'V1', notes: '', files: [],
+    driveUrl: '', name: '', relatedAssetId: '',
   } });
   const files = form.watch('files');
   const source = form.watch('source');
+  const kind = form.watch('kind');
+  const patternAssets = existingAssets.filter((asset) =>
+    asset.extension === 'prj' || asset.kind === 'pattern',
+  );
   const save = useMutation({
     retry: false,
     mutationFn: async (data: Values): Promise<Outcome[]> => {
@@ -45,6 +53,9 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ styleId, open, onOpe
           storage: 'drive', filePath: '', bucketId: '', driveUrl: data.driveUrl,
           version: data.version, notes: data.notes, sha256: '', preview: null,
           previewError: '',
+          relatedAssetId: data.kind === 'pattern_preview'
+            ? data.relatedAssetId || null
+            : null,
         };
         await api.attach.mutateAsync({ id: styleId, body });
         return [{ name: data.name, success: true, message: '已关联' }];
@@ -59,12 +70,29 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ styleId, open, onOpe
           const sha256=[...new Uint8Array(hash)].map((b)=>b.toString(16).padStart(2,'0')).join('');
           if(existingAssets.some((a)=>a.sha256===sha256 && a.version===data.version)) throw new Error('当前版本已存在相同文件');
           const prepared = await prepareUpload(file);
-          const kind = data.kind==='garment' && !isImage(prepared.extension)
+          const savedKind = data.kind==='garment' && !isImage(prepared.extension)
             ? (['dxf','prj'].includes(prepared.extension) ? 'pattern' : 'other') : data.kind;
-          const body: AssetInput = { ...prepared, name: file.name, kind, storage: 'app', driveUrl: '',
-            version: data.version, notes: data.notes };
+          let aiAnalysis: AssetInput['aiAnalysis'] = null;
+          let aiNote = '';
+          if (isImage(prepared.extension) && !['pattern_preview','size_sheet'].includes(savedKind)) {
+            try {
+              const response = await analyzeImage(file);
+              aiAnalysis = response.analysis;
+              aiNote = response.cached ? '，已复用图片识别缓存' : '，已保存 AI 标签';
+            } catch {
+              aiNote = '；AI 识别未完成，图片已正常保存';
+            }
+          }
+          const body: AssetInput = {
+            ...prepared, name: file.name, kind: savedKind, storage: 'app',
+            driveUrl: '', version: data.version, notes: data.notes,
+            relatedAssetId: savedKind === 'pattern_preview'
+              ? data.relatedAssetId || null
+              : null,
+            aiAnalysis,
+          };
           await api.attach.mutateAsync({ id: styleId, body });
-          results.push({ name: file.name, success: true, message: '已保存' });
+          results.push({ name: file.name, success: true, message: `已保存${aiNote}` });
         } catch (error) {
           results.push({ name: file.name, success: false, message: getApiErrorMessage(error,
             error instanceof Error ? error.message : '上传未完成，请重试') });
@@ -115,6 +143,18 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ styleId, open, onOpe
           <Select value={field.value} onValueChange={field.onChange}><FormControl><SelectTrigger className="w-full"><SelectValue /></SelectTrigger></FormControl><SelectContent>
             {ASSET_KINDS.map((v) => <SelectItem key={v} value={v}>{ASSET_KIND_LABELS[v]}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
         </div>
+        {kind==='pattern_preview'&&<FormField control={form.control} name="relatedAssetId" render={({ field }) => <FormItem>
+          <FormLabel>关联版型原件（建议选择）</FormLabel>
+          <Select value={field.value||'none'} onValueChange={(value)=>field.onChange(value==='none'?'':value)}>
+            <FormControl><SelectTrigger className="w-full"><SelectValue placeholder="选择对应的 PRJ 版本" /></SelectTrigger></FormControl>
+            <SelectContent>
+              <SelectItem value="none">暂不关联</SelectItem>
+              {patternAssets.map((asset)=><SelectItem key={asset.id} value={asset.id}>{asset.name} · {asset.version}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <p className="text-[10px] leading-5 text-muted-foreground">用于确认这张预览图对应哪个 PRJ 版本；没有 PRJ 时可先上传原件。</p>
+          <FormMessage />
+        </FormItem>} />}
         <details className="rounded-md border px-3 py-2"><summary className="cursor-pointer text-xs text-muted-foreground">版本与备注</summary><div className="mt-3 space-y-4">          <FormField control={form.control} name="version" render={({ field }) => <FormItem><FormLabel>资料版本 / 尺码</FormLabel><FormControl><Input {...field} placeholder="例如 V1 · M码" /></FormControl><FormMessage /></FormItem>} />
         <FormField control={form.control} name="notes" render={({ field }) => <FormItem><FormLabel>资料备注</FormLabel><FormControl><Textarea {...field} rows={2} placeholder="例如 正面成衣图、客户参考图、初版纸样" /></FormControl><FormMessage /></FormItem>} />
 </div></details>

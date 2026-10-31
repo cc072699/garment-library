@@ -5,8 +5,13 @@ import type {GarmentStyle} from '@shared/api.interface';
 import {Image} from '@client/src/components/ui/image';
 import {Checkbox} from '@client/src/components/ui/checkbox';
 
-interface StyleCardProps {style:GarmentStyle;selected?:boolean;onSelect?:(checked:boolean)=>void}
-export const StyleCard:React.FC<StyleCardProps>=({style,selected=false,onSelect})=>{
+interface StyleCardProps {
+  style: GarmentStyle;
+  selected?: boolean;
+  onSelect?: (checked: boolean) => void;
+  showMatch?: boolean;
+}
+export const StyleCard:React.FC<StyleCardProps>=({style,selected=false,onSelect,showMatch=false})=>{
  const location=useLocation();
  const flags=style.assetFlags||[];
  return <article className={`archive-card ${selected?'is-selected':''}`}>
@@ -15,6 +20,7 @@ export const StyleCard:React.FC<StyleCardProps>=({style,selected=false,onSelect}
   </div>
   <div className="archive-card-body"><div className="flex flex-wrap items-center gap-2"><Link state={{librarySearch:location.search}} to={`/styles/${style.id}`} className="archive-card-code">{style.code}</Link><span className={`workspace-badge ${style.status==='archived'?'muted':style.isComplete?'ready':'pending'}`}>{style.status==='archived'?'已归档':style.isComplete?'已齐套':'待整理'}</span></div>
    <p className="archive-card-name">{style.name}</p><p className="workspace-card-attributes">{[style.category!=='其他'?style.category:'',style.baseSize?`${style.baseSize}码`:'',style.season].filter(Boolean).join(' · ')||'款式档案'}</p>
+   {showMatch&&style.matchedTags.length>0&&<p className="mt-2 line-clamp-1 text-[10px] text-primary">命中：{style.matchedTags.join('、')}</p>}
    <div className="workspace-file-chips">{flags.includes('pattern')?<span><FileText size={12} />{style.patternExtension.toUpperCase()} {style.patternVersion}</span>:style.missingItems.includes('版型原件')?<span className="missing">待补版型</span>:null}{flags.includes('size_sheet')&&<span><FileText size={12} />尺寸表</span>}{flags.includes('craft')&&<span><FileText size={12} />工艺资料</span>}{!flags.some((v)=>v!=='garment')&&<span className="plain">{style.assetCount} 份资料</span>}</div>
   </div>
  </article>;

@@ -1,9 +1,11 @@
-export const CATEGORIES = ['背心', '衬衫', 'T恤', '西装', '外套', '裤装', '裙装', '其他'] as const;
+export const CATEGORIES = ['背心', '衬衫', 'T恤', '卫衣', '毛衣', '西装', '外套', '连衣裙', '裤装', '裙装', '其他'] as const;
 export type Category = (typeof CATEGORIES)[number];
 export const GENDERS = ['女装', '男装', '中性', '童装', '未分类'] as const;
 export type Gender = (typeof GENDERS)[number];
 export const STYLE_STATUSES = ['draft', 'ready', 'archived'] as const;
 export type StyleStatus = (typeof STYLE_STATUSES)[number];
+export const AI_INDEX_STATUSES = ['pending', 'processing', 'ready', 'failed'] as const;
+export type AiIndexStatus = (typeof AI_INDEX_STATUSES)[number];
 export const STYLE_STATUS_LABELS: Record<StyleStatus, string> = {
   draft: '资料整理中', ready: '可参考复用', archived: '已归档',
 };
@@ -19,6 +21,8 @@ export type StorageKind = (typeof STORAGE_KINDS)[number];
 export const isAssetKind = (v: string): v is AssetKind => (ASSET_KINDS as readonly string[]).includes(v);
 export const isStorageKind = (v: string): v is StorageKind => (STORAGE_KINDS as readonly string[]).includes(v);
 export const isStyleStatus = (v: string): v is StyleStatus => (STYLE_STATUSES as readonly string[]).includes(v);
+export const isAiIndexStatus = (v: string): v is AiIndexStatus =>
+  (AI_INDEX_STATUSES as readonly string[]).includes(v);
 
 export interface DxfPoint { x: number; y: number }
 export interface DxfPath { layer: string; closed: boolean; points: DxfPoint[] }
@@ -37,6 +41,8 @@ export interface GarmentStyle extends StyleInput {
   id: string; coverAssetId: string | null; coverUrl: string | null;
   assetCount: number; imageCount: number; patternCount: number;
   prjCount: number; pdfCount: number; previewCount: number; missingItems: string[];
+  aiTags: string; aiDescription: string; aiIndexStatus: AiIndexStatus; aiIndexedAt: string | null;
+  matchedTags: string[]; matchReasons: string[]; matchScore: number;
   updatedAt: string; createdAt: string;
   isComplete: boolean; assetFlags: RequiredKind[]; patternVersion: string; patternExtension: string;
 }
@@ -45,21 +51,24 @@ export interface AssetInput {
   storage: StorageKind; filePath: string; bucketId: string;
   driveUrl: string; version: string; notes: string; sha256: string;
   preview: DxfPreview | null; previewError: string;
+  relatedAssetId?: string | null;
+  aiAnalysis?: ImageAnalysis | null;
 }
 export interface GarmentAsset extends AssetInput {
   id: string; styleId: string; url: string | null; createdAt: string;
+  aiTags: string; aiDescription: string; aiStatus: AiIndexStatus; aiIndexedAt: string | null;
 }
 export interface StyleDetail { style: GarmentStyle; assets: GarmentAsset[] }
 export interface LibraryQuery {
   q?: string; category?: string; gender?: string; status?: string;
-  brand?: string; season?: string; baseSize?: string; completeness?: string;
+  brand?: string; season?: string; baseSize?: string; completeness?: string; tags?: string;
   hasImage?: string; page?: number; pageSize?: number;
   sort?: 'updated' | 'code' | 'created';
   section?: 'styles' | 'patterns' | 'documents';
   state?: 'all' | 'incomplete' | 'complete' | 'archived';
   collection?: string;
 }
-export interface LibraryFacets { categories: string[]; brands: string[]; seasons: string[]; baseSizes: string[] }
+export interface LibraryFacets { categories: string[]; brands: string[]; seasons: string[]; baseSizes: string[]; tags: string[] }
 export interface AssetEditInput { name: string; kind: AssetKind; version: string; notes: string }
 export interface ErpImportRow { code: string; values: Partial<Omit<StyleInput, 'code'>> }
 export interface ErpImportInput { rows: ErpImportRow[]; updateExisting: boolean }
@@ -77,6 +86,14 @@ export interface LibraryStats {
 export interface LibraryConfig { bucketId: string; uploadPrefix: string }
 export interface ImageAnalysis {
   category: string; gender: string; tags: string; color: string; description: string;
+}
+export interface ImageAnalysisResponse {
+  analysis: ImageAnalysis; sourceSha256: string; durationMs: number; cached: boolean;
+  savedAt: string | null;
+}
+export interface ImageAnalysisInput {
+  sourceSha256: string; analysis: ImageAnalysis; durationMs: number;
+  status?: 'success' | 'confirmed';
 }
 export interface CoverInput { assetId: string }
 

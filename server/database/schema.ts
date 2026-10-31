@@ -117,6 +117,36 @@ export const fileAttachmentArray = customType<{
   },
 });
 
+export const garmentAiJob = pgTable("garment_ai_job", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  assetId: uuid("asset_id"),
+  sourceSha256: varchar("source_sha256", { length: 64 }).notNull(),
+  capabilityId: varchar("capability_id", { length: 120 }).notNull().default('garment-image-tags'),
+  promptVersion: varchar("prompt_version", { length: 80 }).notNull().default('garment-image-tags-v2'),
+  status: varchar("status", { length: 30 }).notNull().default('success'),
+  analysisJson: text("analysis_json").notNull().default('{}'),
+  errorMessage: text("error_message").notNull(),
+  durationMs: integer("duration_ms"),
+  // System field: Creation time (auto-filled, do not modify)
+  createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Creator (auto-filled, do not modify)
+  createdBy: userProfile("_created_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+  // System field: Update time (auto-filled, do not modify)
+  updatedAt: customTimestamptz("_updated_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Updater (auto-filled, do not modify)
+  updatedBy: userProfile("_updated_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+}, (table) => [
+  index("idx_garment_ai_job_hash").on(table.sourceSha256, table.createdAt),
+  index("idx_garment_ai_job_asset").on(table.assetId, table.createdAt),
+  foreignKey({
+    columns: [table.assetId],
+    foreignColumns: [garmentAsset.id],
+    name: "garment_ai_job_asset_id_fkey",
+  }).onDelete("set null"),
+]);
+
 export const garmentActivity = pgTable("garment_activity", {
   id: uuid("id").primaryKey().defaultRandom(),
   styleId: uuid("style_id"),
@@ -177,6 +207,7 @@ export const garmentLibrarySettings = pgTable("garment_library_settings", {
     WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
 }, (table) => [
   // Complex index: CREATE UNIQUE INDEX garment_settings_owner ON garment_library_settings USING btree (((_created_by).user_id)),
+  // Complex index: CREATE UNIQUE INDEX garment_settings_singleton ON garment_library_settings USING btree ((true)),
 ]);
 
 export const garmentAsset = pgTable("garment_asset", {
@@ -196,6 +227,11 @@ export const garmentAsset = pgTable("garment_asset", {
   sha256: varchar("sha256", { length: 64 }).notNull(),
   previewJson: text("preview_json"),
   previewError: text("preview_error").notNull(),
+  aiTags: text("ai_tags").notNull(),
+  aiDescription: text("ai_description").notNull(),
+  aiStatus: varchar("ai_status", { length: 30 }).notNull().default('pending'),
+  aiIndexedAt: customTimestamptz("ai_indexed_at", { precision: 6 }),
+  relatedAssetId: uuid("related_asset_id"),
   // System field: Creation time (auto-filled, do not modify)
   createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
   // System field: Creator (auto-filled, do not modify)
@@ -208,11 +244,17 @@ export const garmentAsset = pgTable("garment_asset", {
     WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
 }, (table) => [
   index("idx_garment_asset_style").on(table.styleId),
+  index("idx_garment_asset_related").on(table.relatedAssetId),
   foreignKey({
     columns: [table.styleId],
     foreignColumns: [garmentStyle.id],
     name: "garment_asset_style_id_fkey",
   }),
+  foreignKey({
+    columns: [table.relatedAssetId],
+    foreignColumns: [garmentAsset.id],
+    name: "garment_asset_related_asset_id_fkey",
+  }).onDelete("set null"),
 ]);
 
 export const garmentStyle = pgTable("garment_style", {
@@ -234,6 +276,10 @@ export const garmentStyle = pgTable("garment_style", {
   baseSize: varchar("base_size", { length: 40 }),
   silhouette: varchar("silhouette", { length: 120 }),
   erpSource: varchar("erp_source", { length: 120 }),
+  aiTags: text("ai_tags").notNull(),
+  aiDescription: text("ai_description").notNull(),
+  aiIndexStatus: varchar("ai_index_status", { length: 30 }).notNull().default('pending'),
+  aiIndexedAt: customTimestamptz("ai_indexed_at", { precision: 6 }),
   // System field: Creation time (auto-filled, do not modify)
   createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
   // System field: Creator (auto-filled, do not modify)
@@ -248,10 +294,12 @@ export const garmentStyle = pgTable("garment_style", {
   uniqueIndex("garment_style_code_key").on(table.code),
   index("idx_garment_style_category").on(table.category),
   index("idx_garment_style_updated").on(table.updatedAt),
+  index("idx_garment_style_ai_status").on(table.aiIndexStatus),
 ]);
 
 // table aliases
 export const garmentActivityTable = garmentActivity;
+export const garmentAiJobTable = garmentAiJob;
 export const garmentAssetTable = garmentAsset;
 export const garmentCollectionTable = garmentCollection;
 export const garmentLibrarySettingsTable = garmentLibrarySettings;

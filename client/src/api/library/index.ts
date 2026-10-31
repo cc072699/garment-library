@@ -5,8 +5,10 @@ import { capabilityClient } from '@lark-apaas/client-toolkit';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   WorkspaceOverview, LibrarySettings, CollectionInput, ActivityList, ActivityQuery, BatchInput, BatchResult, AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig, LibraryList,
-  LibraryQuery, LibraryStats, StyleDetail, StyleInput,
+  ImageAnalysisInput, ImageAnalysisResponse, LibraryQuery, LibraryStats,
+  StyleDetail, StyleInput,
 } from '@shared/api.interface';
+import { normalizeImageAnalysis } from '@shared/image-analysis';
 
 async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, data?: unknown, params?: object): Promise<T> {
   try {
@@ -77,20 +79,71 @@ export function useStyleMutations() {
   return { create, update, attach, cover, editAsset, importErp, settings, collection, batch };
 }
 
-// Schema 摘录卡：garment-image-tags / imageToJson / unary.
-// input.required = images (one File); output = category, gender, tags, color, description.
-// Client 侧即时辅助检索；原始 File 直接交插件，不先上传应用存储。
-// 禁止猜测尺码、成分；字段可能缺失，未知值保留为空。
+export async function fileSha256(file: File): Promise<string> {
+  const bytes: ArrayBuffer = await file.arrayBuffer();
+  const hash: ArrayBuffer = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(hash)]
+    .map((value: number) => value.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function saveImageAnalysis(
+  input: ImageAnalysisInput,
+): Promise<ImageAnalysisResponse> {
+  return request<ImageAnalysisResponse>('POST', `${root}/ai-analysis`, input);
+}
+
+export async function analyzeImage(
+  file: File,
+): Promise<ImageAnalysisResponse> {
+  const sourceSha256: string = await fileSha256(file);
+  const cached = await request<ImageAnalysisResponse | null>(
+    'GET',
+    `${root}/ai-analysis/${sourceSha256}`,
+  );
+  if (cached) return { ...cached, cached: true };
+  const startedAt: number = performance.now();
+  try {
+    const output: unknown = await capabilityClient
+      .load('garment-image-tags')
+      .call('imageToJson', { images: [file] });
+    if (!output || typeof output !== 'object') {
+      throw new Error('图片识别未返回有效内容，请重试');
+    }
+    const read = (key: string): string =>
+      key in output && typeof Reflect.get(output, key) === 'string'
+        ? String(Reflect.get(output, key))
+        : '';
+    const analysis: ImageAnalysis = normalizeImageAnalysis({
+      category: read('category'),
+      gender: read('gender'),
+      tags: read('tags'),
+      color: read('color'),
+      description: read('description'),
+    });
+    return await saveImageAnalysis({
+      sourceSha256,
+      analysis,
+      durationMs: Math.round(performance.now() - startedAt),
+      status: 'success',
+    });
+  } catch (error) {
+    logger.error('服装图片识别失败', error);
+    throw error;
+  }
+}
+
 export function useImageAnalysis() {
   return useMutation({
     retry: false,
-    mutationFn: async (file: File): Promise<ImageAnalysis> => {
-      const output: unknown = await capabilityClient.load('garment-image-tags').call('imageToJson', { images: [file] });
-      if (!output || typeof output !== 'object') throw new Error('图片识别未返回有效内容，请重试');
-      const read = (key: string): string => key in output && typeof Reflect.get(output, key)==='string'
-        ? String(Reflect.get(output, key)) : '';
-      return { category: read('category'), gender: read('gender'), tags: read('tags'), color: read('color'), description: read('description') };
-    },
+    mutationFn: analyzeImage,
+  });
+}
+
+export function useConfirmImageAnalysis() {
+  return useMutation({
+    retry: false,
+    mutationFn: saveImageAnalysis,
   });
 }
 
@@ -99,9 +152,7 @@ export async function prepareUpload(file: File): Promise<Pick<AssetInput, 'bytes
   const extension: string = file.name.split('.').pop()?.toLowerCase() || '';
   const allowed = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'dxf', 'prj', 'zip', 'ai', 'dst', 'pes', 'plt'];
   if (!allowed.includes(extension)) throw new Error(`暂不支持 .${extension} 文件`);
-  const bytes: ArrayBuffer = await file.arrayBuffer();
-  const hash: ArrayBuffer = await crypto.subtle.digest('SHA-256', bytes);
-  const sha256: string = [...new Uint8Array(hash)].map((n: number) => n.toString(16).padStart(2, '0')).join('');
+  const sha256: string = await fileSha256(file);
   const preview: AssetInput['preview'] = null;
   const previewError = '';
   const config: LibraryConfig = await request<LibraryConfig>('GET', `${root}/config`);

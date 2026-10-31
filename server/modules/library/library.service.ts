@@ -2,7 +2,7 @@ import {
   BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException,
 } from '@nestjs/common';
 import { DRIZZLE_DATABASE, FileService, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
-import { and, count, desc, eq, exists, ilike, notExists, or, sum, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, exists, ilike, ne, notExists, or, sum, type SQL } from 'drizzle-orm';
 import { garmentAsset, garmentStyle } from '@server/database/schema';
 import { isAssetKind, isStorageKind, isStyleStatus } from '@shared/api.interface';
 import type {
@@ -72,20 +72,28 @@ export class LibraryService {
   }
 
   private async mapStyle(row: StyleRow, userId: string): Promise<GarmentStyle> {
-    const [{ total }] = await this.db.select({ total: count() }).from(garmentAsset)
-      .where(and(eq(garmentAsset.styleId, row.id), eq(garmentAsset.createdBy, userId)));
     const assets: AssetRow[] = await this.db.select().from(garmentAsset)
       .where(and(eq(garmentAsset.styleId, row.id), eq(garmentAsset.createdBy, userId)))
       .orderBy(desc(garmentAsset.createdAt));
-    const images: AssetRow[] = assets.filter((a: AssetRow) => IMAGE_EXTENSIONS.includes(a.extension) && a.storage === 'app');
+    const images: AssetRow[] = assets.filter((a: AssetRow) => IMAGE_EXTENSIONS.includes(a.extension) && a.storage === 'app' && a.kind !== 'pattern_preview');
     const cover: AssetRow | undefined = images.find((a: AssetRow) => a.id === row.coverAssetId) || images[0];
     return {
       id: row.id, code: row.code, name: row.name, category: row.category, gender: row.gender,
       season: row.season, sizes: row.sizes, material: row.material, color: row.color,
       tags: row.tags, notes: row.notes, status: isStyleStatus(row.status) ? row.status : 'draft',
+      brand: row.brand || '', garmentType: row.garmentType || '', baseSize: row.baseSize || '',
+      silhouette: row.silhouette || '', erpSource: row.erpSource || '',
       coverAssetId: row.coverAssetId, coverUrl: cover ? await this.assetUrl(cover) : null,
-      assetCount: total, imageCount: images.length,
+      assetCount: assets.length, imageCount: images.length,
       patternCount: assets.filter((a: AssetRow) => a.extension === 'dxf' || a.extension === 'prj').length,
+      prjCount: assets.filter((a: AssetRow) => a.extension === 'prj').length,
+      pdfCount: assets.filter((a: AssetRow) => a.extension === 'pdf').length,
+      previewCount: assets.filter((a: AssetRow) => a.kind === 'pattern_preview').length,
+      missingItems: [
+        images.length ? '' : '实拍图',
+        assets.some((a: AssetRow) => a.extension === 'prj') ? '' : 'PRJ',
+        assets.some((a: AssetRow) => a.kind === 'pattern_preview') ? '' : '版型预览图',
+      ].filter(Boolean),
       createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
     };
   }
@@ -95,11 +103,14 @@ export class LibraryService {
     if (query.category) conditions.push(eq(garmentStyle.category, query.category));
     if (query.gender) conditions.push(eq(garmentStyle.gender, query.gender));
     if (query.status) conditions.push(eq(garmentStyle.status, query.status));
+    if (query.brand) conditions.push(eq(garmentStyle.brand, query.brand));
+    if (query.season) conditions.push(eq(garmentStyle.season, query.season));
+    if (query.baseSize) conditions.push(eq(garmentStyle.baseSize, query.baseSize));
     if (query.q?.trim()) {
       const terms: string[] = query.q.trim().split(/[\s，,；;]+/u).filter(Boolean).slice(0, 12);
       const matches: SQL[] = terms.flatMap((term: string) => {
         const pattern: string = `%${term.replace(/[\\%_]/gu, '\\$&')}%`;
-        return [garmentStyle.code, garmentStyle.name, garmentStyle.tags, garmentStyle.notes,
+        return [garmentStyle.code, garmentStyle.name, garmentStyle.brand, garmentStyle.garmentType, garmentStyle.tags, garmentStyle.notes,
           garmentStyle.material, garmentStyle.color, garmentStyle.sizes]
           .map((column) => ilike(column, pattern));
       });
@@ -109,9 +120,19 @@ export class LibraryService {
     if (query.hasImage) {
       const imageQuery = this.db.select({ id: garmentAsset.id }).from(garmentAsset).where(and(
         eq(garmentAsset.styleId, garmentStyle.id), eq(garmentAsset.createdBy, userId),
-        eq(garmentAsset.storage, 'app'), or(...IMAGE_EXTENSIONS.map((ext: string) => eq(garmentAsset.extension, ext))),
+        eq(garmentAsset.storage, 'app'), ne(garmentAsset.kind, 'pattern_preview'), or(...IMAGE_EXTENSIONS.map((ext: string) => eq(garmentAsset.extension, ext))),
       ));
       conditions.push(query.hasImage === 'yes' ? exists(imageQuery) : notExists(imageQuery));
+    }
+    if (query.completeness === 'missing') {
+      const prjQuery = this.db.select({ id: garmentAsset.id }).from(garmentAsset).where(and(
+        eq(garmentAsset.styleId, garmentStyle.id), eq(garmentAsset.createdBy, userId), eq(garmentAsset.extension, 'prj'),
+      ));
+      const previewQuery = this.db.select({ id: garmentAsset.id }).from(garmentAsset).where(and(
+        eq(garmentAsset.styleId, garmentStyle.id), eq(garmentAsset.createdBy, userId), eq(garmentAsset.kind, 'pattern_preview'),
+      ));
+      const missing = or(notExists(prjQuery), notExists(previewQuery));
+      if (missing) conditions.push(missing);
     }
     const page: number = query.page || 1;
     const pageSize: number = query.pageSize || 24;
@@ -133,7 +154,11 @@ export class LibraryService {
     const code: string = body.code.trim();
     const name: string = body.name.trim();
     if (!code || !name) throw new BadRequestException('款号和款式名称不能为空');
-    return { ...body, code, name, category: body.category.trim() || '其他', gender: body.gender.trim() || '未分类' };
+    return {
+      ...body, code: code.toUpperCase(), name, category: body.category.trim() || '其他', gender: body.gender.trim() || '未分类',
+      brand: (body.brand || '').trim(), garmentType: (body.garmentType || '').trim(), baseSize: (body.baseSize || '').trim(),
+      silhouette: (body.silhouette || '').trim(), erpSource: (body.erpSource || '').trim(),
+    };
   }
 
   async create(userId: string, body: StyleInput): Promise<GarmentStyle> {
@@ -141,7 +166,7 @@ export class LibraryService {
     const [row] = await this.db.insert(garmentStyle)
       .values({ ...input, createdBy: userId, updatedBy: userId })
       .onConflictDoNothing({ target: garmentStyle.code }).returning();
-    if (!row) throw new ConflictException('款号已存在，请使用其他款号或编辑已有款式');
+    if (!row) throw new ConflictException('该型号已存在。型号是唯一编号，请打开已有档案补充资料');
     return this.mapStyle(row, userId);
   }
 
@@ -159,6 +184,9 @@ export class LibraryService {
   async attach(userId: string, styleId: string, body: AssetInput): Promise<GarmentAsset> {
     await this.ownedStyle(userId, styleId);
     const extension: string = body.extension.toLowerCase().replace(/^\./u, '');
+    if (body.kind === 'pattern_preview' && !IMAGE_EXTENSIONS.includes(extension) && extension !== 'pdf') {
+      throw new BadRequestException('版型预览图请上传 JPG、PNG、WebP 或 PDF');
+    }
     if (!FILE_EXTENSIONS.includes(extension)) throw new BadRequestException('MVP 暂不支持此文件格式');
     if (body.preview && (extension !== 'dxf' || !isDxfPreview(body.preview))) {
       throw new BadRequestException('DXF 预览数据格式或规模不符合要求');
@@ -212,7 +240,7 @@ export class LibraryService {
     const [asset] = await this.db.select().from(garmentAsset).where(and(
       eq(garmentAsset.id, assetId), eq(garmentAsset.styleId, styleId), eq(garmentAsset.createdBy, userId),
     )).limit(1);
-    if (!asset || asset.storage !== 'app' || !IMAGE_EXTENSIONS.includes(asset.extension)) {
+    if (!asset || asset.storage !== 'app' || asset.kind === 'pattern_preview' || !IMAGE_EXTENSIONS.includes(asset.extension)) {
       throw new BadRequestException('请选择当前款式中已上传的图片作为封面');
     }
     await this.db.update(garmentStyle).set({ coverAssetId: assetId, updatedAt: new Date(), updatedBy: userId })
@@ -227,7 +255,7 @@ export class LibraryService {
     const counts = await this.db.select({ extension: garmentAsset.extension, storage: garmentAsset.storage, total: count() })
       .from(garmentAsset).where(eq(garmentAsset.createdBy, userId)).groupBy(garmentAsset.extension, garmentAsset.storage);
     const imageQuery = this.db.select({ id: garmentAsset.id }).from(garmentAsset).where(and(
-      eq(garmentAsset.styleId, garmentStyle.id), eq(garmentAsset.createdBy, userId), eq(garmentAsset.storage, 'app'),
+      eq(garmentAsset.styleId, garmentStyle.id), eq(garmentAsset.createdBy, userId), eq(garmentAsset.storage, 'app'), ne(garmentAsset.kind, 'pattern_preview'),
       or(...IMAGE_EXTENSIONS.map((ext: string) => eq(garmentAsset.extension, ext))),
     ));
     const [{ withoutImages }] = await this.db.select({ withoutImages: count() }).from(garmentStyle)

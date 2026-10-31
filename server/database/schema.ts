@@ -167,6 +167,11 @@ export const garmentStyle = pgTable("garment_style", {
   notes: text("notes").notNull(),
   status: varchar("status", { length: 255 }).notNull().default('draft'),
   coverAssetId: uuid("cover_asset_id"),
+  brand: varchar("brand", { length: 120 }),
+  garmentType: varchar("garment_type", { length: 120 }),
+  baseSize: varchar("base_size", { length: 40 }),
+  silhouette: varchar("silhouette", { length: 120 }),
+  erpSource: varchar("erp_source", { length: 120 }),
   // System field: Creation time (auto-filled, do not modify)
   createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
   // System field: Creator (auto-filled, do not modify)

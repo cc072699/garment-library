@@ -80,17 +80,17 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ styleId, open, onOpe
     save.mutate(data);
   });
   return <Dialog open={open} onOpenChange={(v: boolean) => { if (!save.isPending) onOpenChange(v); }}>
-    <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-2xl">
+    <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-lg">
       <DialogHeader><DialogTitle className="text-xl">添加图片与配套资料</DialogTitle>
-        <DialogDescription>成衣图、款式图、纸样和工艺文件统一关联到当前款式。</DialogDescription></DialogHeader>
+        <DialogDescription>ERP 实拍图用作款式封面；PRJ 保存原件；已有预览图片请选“版型预览图”。</DialogDescription></DialogHeader>
       <Form {...form}><form className="space-y-5" onSubmit={submit}>
         <Tabs value={source} onValueChange={(v: string) => { if (v==='app'||v==='drive') form.setValue('source', v); save.reset(); }}>
           <TabsList className="grid w-full grid-cols-2"><TabsTrigger value="app"><FileUp className="mr-2 size-4" />上传本地文件</TabsTrigger>
             <TabsTrigger value="drive"><Link2 className="mr-2 size-4" />关联飞书云盘</TabsTrigger></TabsList></Tabs>
         {source==='app' ? <FormField control={form.control} name="files" render={({ field }) => <FormItem>
-          <div className="rounded-xl border border-dashed border-primary/30 bg-primary/[0.035] p-6 text-center">
+          <div className="rounded-md border border-dashed border-primary/30 bg-primary/[0.035] p-6 text-center">
             <ImagePlus className="mx-auto mb-3 size-8 text-primary" /><FormLabel className="mb-2 block text-base">选择服装图片或配套文件</FormLabel>
-            <p className="mb-4 text-xs leading-relaxed text-muted-foreground">JPG / PNG / WebP、DXF、PRJ、PDF、AI、DST、PES、PLT、ZIP<br />单文件 ≤20MB，每批最多20份；DXF 在线解析 ≤5MB</p>
+            <p className="mb-4 text-xs leading-relaxed text-muted-foreground">JPG / PNG / WebP、DXF、PRJ、PDF、AI、DST、PES、PLT、ZIP<br />单文件 ≤20MB，每批最多20份；PRJ 按原件保存；预览请另传图片或 PDF</p>
             <FormControl><Input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.dxf,.prj,.pdf,.ai,.dst,.pes,.plt,.zip"
               disabled={save.isPending} className="bg-white text-left" name={field.name} ref={field.ref} onBlur={field.onBlur}
               onChange={(event: React.ChangeEvent<HTMLInputElement>) => { field.onChange(Array.from(event.target.files || [])); save.reset(); }} /></FormControl>
@@ -98,8 +98,8 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ styleId, open, onOpe
           {files.length>0 && <div className="space-y-1.5 rounded-lg bg-muted/50 p-3">{files.map((f: globalThis.File, i: number) =>
             <div key={i} className="flex items-center gap-2 text-xs"><File className="size-3.5 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{f.name}</span><span className="text-muted-foreground">{formatBytes(f.size)}</span></div>)}</div>}
         </FormItem>} /> : <div className="space-y-4">
-          <div className="rounded-xl bg-[#edf4ef] p-4 text-sm leading-relaxed text-[#52695c]"><Cloud className="mb-2 size-5" />原件保留在飞书云盘。MVP 先关联具体文件链接，点击后在飞书中查看或下载；不会自动搬运或同步整个文件夹。</div>
-          <FormField control={form.control} name="name" render={({ field }) => <FormItem><FormLabel>文件名称（包含扩展名）</FormLabel><FormControl><Input {...field} placeholder="例如 背心前片.dxf" /></FormControl><FormMessage /></FormItem>} />
+          <div className="rounded-md bg-muted p-4 text-sm leading-relaxed text-muted-foreground"><Cloud className="mb-2 size-5" />原件保留在飞书云盘。MVP 先关联具体文件链接，点击后在飞书中查看或下载；不会自动搬运或同步整个文件夹。</div>
+          <FormField control={form.control} name="name" render={({ field }) => <FormItem><FormLabel>文件名称（包含扩展名）</FormLabel><FormControl><Input {...field} placeholder="例如 B0294.prj" /></FormControl><FormMessage /></FormItem>} />
           <FormField control={form.control} name="driveUrl" render={({ field }) => <FormItem><FormLabel>飞书云盘文件链接</FormLabel><FormControl><Input {...field} placeholder="https://…feishu.cn/file/…" /></FormControl><FormMessage /></FormItem>} />
         </div>}
         <div className="grid grid-cols-2 gap-4"><FormField control={form.control} name="kind" render={({ field }) => <FormItem><FormLabel>资料用途</FormLabel>
@@ -107,7 +107,7 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ styleId, open, onOpe
             {ASSET_KINDS.map((v) => <SelectItem key={v} value={v}>{ASSET_KIND_LABELS[v]}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
           <FormField control={form.control} name="version" render={({ field }) => <FormItem><FormLabel>资料版本 / 尺码</FormLabel><FormControl><Input {...field} placeholder="例如 V1 · M码" /></FormControl><FormMessage /></FormItem>} /></div>
         <FormField control={form.control} name="notes" render={({ field }) => <FormItem><FormLabel>资料备注</FormLabel><FormControl><Textarea {...field} rows={2} placeholder="例如 正面成衣图、客户参考图、初版纸样" /></FormControl><FormMessage /></FormItem>} />
-        {save.data && <div className="space-y-2 rounded-xl border bg-muted/20 p-3" aria-live="polite">{save.data.map((r: Outcome, i: number) => <div key={i} className="flex gap-2 text-xs">
+        {save.data && <div className="space-y-2 rounded-md border bg-muted/20 p-3" aria-live="polite">{save.data.map((r: Outcome, i: number) => <div key={i} className="flex gap-2 text-xs">
           {r.success ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" /> : <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />}
           <div className="min-w-0"><p className="break-words font-medium">{r.name}</p><p className="mt-1 text-muted-foreground">{r.message}</p></div></div>)}</div>}
         <p className="text-xs text-muted-foreground">{source==='app' ? '本次上传使用妙搭应用存储；图片可设为封面，纸样和附件按原格式保存。' : '云盘文件的原权限仍然生效；关联链接不会额外授予访问权限。'}</p>

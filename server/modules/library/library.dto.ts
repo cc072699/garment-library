@@ -17,12 +17,21 @@ export class StyleDto implements StyleInput {
   @IsString() @MaxLength(2000) tags!: string;
   @IsString() @MaxLength(10000) notes!: string;
   @IsString() @IsIn(STYLE_STATUSES) status!: 'draft' | 'ready' | 'archived';
+  @IsString() @MaxLength(120) brand!: string;
+  @IsString() @MaxLength(120) garmentType!: string;
+  @IsString() @MaxLength(40) baseSize!: string;
+  @IsString() @MaxLength(120) silhouette!: string;
+  @IsString() @MaxLength(120) erpSource!: string;
 }
 export class ListDto implements LibraryQuery {
   @IsOptional() @IsString() @MaxLength(200) q?: string;
   @IsOptional() @IsString() @MaxLength(100) category?: string;
   @IsOptional() @IsString() @MaxLength(100) gender?: string;
   @IsOptional() @IsString() @IsIn(STYLE_STATUSES) status?: string;
+  @IsOptional() @IsString() @MaxLength(120) brand?: string;
+  @IsOptional() @IsString() @MaxLength(100) season?: string;
+  @IsOptional() @IsString() @MaxLength(40) baseSize?: string;
+  @IsOptional() @IsString() @IsIn(['missing']) completeness?: string;
   @IsOptional() @IsString() @IsIn(['yes', 'no']) hasImage?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(48) pageSize?: number;
@@ -30,7 +39,7 @@ export class ListDto implements LibraryQuery {
 export class AssetDto implements AssetInput {
   @IsString() @IsNotEmpty() @MaxLength(255) name!: string;
   @IsString() @IsIn(ASSET_KINDS)
-  kind!: 'garment' | 'design' | 'detail' | 'print' | 'embroidery' | 'pattern' | 'craft' | 'other';
+  kind!: 'garment' | 'design' | 'detail' | 'print' | 'embroidery' | 'pattern' | 'pattern_preview' | 'size_sheet' | 'craft' | 'other';
   @IsString() @MaxLength(30) extension!: string;
   @IsString() @MaxLength(200) mimeType!: string;
   @IsInt() @Min(0) @Max(20 * 1024 * 1024) bytes!: number;

@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 const schema = z.object({
   code: z.string().trim().min(1, '请填写款号').max(120),
   name: z.string().trim().min(1, '请填写款式名称').max(200),
+  brand: z.string().max(120), garmentType: z.string().max(120), baseSize: z.string().max(40), silhouette: z.string().max(120), erpSource: z.string().max(120),
   category: z.string(), gender: z.string(), season: z.string().max(100),
   sizes: z.string().max(200), material: z.string().max(300), color: z.string().max(200),
   tags: z.string().max(2000), notes: z.string().max(10000), status: z.enum(STYLE_STATUSES),
@@ -28,6 +29,7 @@ interface StyleFormProps { style?: GarmentStyle; open: boolean; onOpenChange: (v
 export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange, onSaved }) => {
   const mutations = useStyleMutations();
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: {
+    brand: style?.brand || '', garmentType: style?.garmentType || '', baseSize: style?.baseSize || '', silhouette: style?.silhouette || '', erpSource: style?.erpSource || '',
     code: style?.code || '', name: style?.name || '', category: style?.category || '其他',
     gender: style?.gender || '未分类', season: style?.season || '', sizes: style?.sizes || '',
     material: style?.material || '', color: style?.color || '', tags: style?.tags || '',
@@ -36,6 +38,7 @@ export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange,
   const busy = mutations.create.isPending || mutations.update.isPending;
   const submit = form.handleSubmit(async (data: Values) => {
     const body: StyleInput = {
+      brand: data.brand, garmentType: data.garmentType, baseSize: data.baseSize, silhouette: data.silhouette, erpSource: data.erpSource,
       code: data.code, name: data.name, category: data.category, gender: data.gender,
       season: data.season, sizes: data.sizes, material: data.material, color: data.color,
       tags: data.tags, notes: data.notes, status: data.status,
@@ -46,8 +49,13 @@ export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange,
       onSaved(saved); onOpenChange(false);
     } catch (error) { toast.error(getApiErrorMessage(error, '保存失败，请检查网络后重试')); }
   });
-  const textFields: { name: 'code' | 'name' | 'season' | 'sizes' | 'material' | 'color'; label: string; placeholder: string }[] = [
-    { name: 'code', label: '款号', placeholder: '例如 HL-2026-001' },
+  const textFields: { name: 'code' | 'name' | 'season' | 'sizes' | 'material' | 'color' | 'brand' | 'garmentType' | 'baseSize' | 'silhouette' | 'erpSource'; label: string; placeholder: string }[] = [
+    { name: 'code', label: 'ERP 款号 / 型号（唯一编号）', placeholder: '例如 B0294' },
+    { name: 'brand', label: '品牌', placeholder: '与 ERP 保持一致' },
+    { name: 'garmentType', label: '服装类型', placeholder: '例如 长袖、短袖、吊带' },
+    { name: 'baseSize', label: '基码', placeholder: '例如 M' },
+    { name: 'silhouette', label: '廓形', placeholder: '例如 合体、宽松' },
+    { name: 'erpSource', label: '资料来源', placeholder: '例如 客户 ERP' },
     { name: 'name', label: '款式名称', placeholder: '例如 V领短款背心' },
     { name: 'season', label: '季节 / 系列', placeholder: '例如 2026 秋冬' },
     { name: 'sizes', label: '尺码范围', placeholder: '例如 S、M、L' },
@@ -55,9 +63,9 @@ export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange,
     { name: 'color', label: '颜色', placeholder: '例如 米白、藏青' },
   ];
   return <Dialog open={open} onOpenChange={(v: boolean) => { if (!busy) onOpenChange(v); }}>
-    <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-2xl">
+    <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-lg">
       <DialogHeader><DialogTitle className="text-xl">{style ? '编辑款式资料' : '新建服装款式'}</DialogTitle>
-        <DialogDescription>先建立款式档案，再添加成衣图、纸样和配套资料。未知信息可留空。</DialogDescription></DialogHeader>
+        <DialogDescription>以客户 ERP 款号为唯一编号；同一型号的实拍图、PRJ 和尺寸资料归入同一档案。</DialogDescription></DialogHeader>
       <Form {...form}><form onSubmit={submit} className="space-y-5 py-2">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {textFields.map((item) => <FormField key={item.name} control={form.control} name={item.name} render={({ field }) =>

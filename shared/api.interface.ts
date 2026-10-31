@@ -7,11 +7,12 @@ export type StyleStatus = (typeof STYLE_STATUSES)[number];
 export const STYLE_STATUS_LABELS: Record<StyleStatus, string> = {
   draft: '资料整理中', ready: '可参考复用', archived: '已归档',
 };
-export const ASSET_KINDS = ['garment', 'design', 'detail', 'print', 'embroidery', 'pattern', 'craft', 'other'] as const;
+export const ASSET_KINDS = ['garment', 'design', 'detail', 'print', 'embroidery', 'pattern', 'pattern_preview', 'size_sheet', 'craft', 'other'] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 export const ASSET_KIND_LABELS: Record<AssetKind, string> = {
   garment: '成衣图', design: '款式图', detail: '细节图', print: '印花资料',
-  embroidery: '绣花资料', pattern: '纸样文件', craft: '工艺资料', other: '其他资料',
+  embroidery: '绣花资料', pattern: '版型原件', pattern_preview: '版型预览图',
+  size_sheet: '尺寸表', craft: '工艺资料', other: '其他资料',
 };
 export const STORAGE_KINDS = ['app', 'drive'] as const;
 export type StorageKind = (typeof STORAGE_KINDS)[number];
@@ -30,10 +31,12 @@ export interface StyleInput {
   code: string; name: string; category: string; gender: string;
   season: string; sizes: string; material: string; color: string;
   tags: string; notes: string; status: StyleStatus;
+  brand: string; garmentType: string; baseSize: string; silhouette: string; erpSource: string;
 }
 export interface GarmentStyle extends StyleInput {
   id: string; coverAssetId: string | null; coverUrl: string | null;
   assetCount: number; imageCount: number; patternCount: number;
+  prjCount: number; pdfCount: number; previewCount: number; missingItems: string[];
   updatedAt: string; createdAt: string;
 }
 export interface AssetInput {
@@ -48,6 +51,7 @@ export interface GarmentAsset extends AssetInput {
 export interface StyleDetail { style: GarmentStyle; assets: GarmentAsset[] }
 export interface LibraryQuery {
   q?: string; category?: string; gender?: string; status?: string;
+  brand?: string; season?: string; baseSize?: string; completeness?: string;
   hasImage?: string; page?: number; pageSize?: number;
 }
 export interface LibraryList {

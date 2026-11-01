@@ -21,7 +21,9 @@ import type {
 } from '@shared/api.interface';
 import { isDxfPreview } from '@shared/preview-validation';
 import {
+  calculateSearchRelevance, categoryExactSearchTerms, categorySearchTerms,
   mergeTags, normalizeImageAnalysis, normalizeTag, splitTagText,
+  tagSearchTerms,
 } from '@shared/image-analysis';
 import { ImageAnalysisService } from './image-analysis.service';
 
@@ -115,21 +117,17 @@ export class LibraryService {
     const requiredKinds=required || (await this.workspace.settings(userId)).requiredKinds;
     const missing=missingKinds(assets,requiredKinds);
     const pattern=assets.find((a)=>a.extension==='prj') || assets.find((a)=>['dxf','plt'].includes(a.extension));
-    const requestedTags: string[] = splitTagText(query?.tags)
-      .map(normalizeTag)
-      .filter(Boolean);
-    const availableTags: string[] = splitTagText(mergeTags(row.tags, row.aiTags));
-    const matchedTags: string[] = requestedTags.filter(
-      (tag: string) => availableTags.includes(tag),
-    );
-    const matchReasons: string[] = [];
-    if (query?.category && row.category === query.category) {
-      matchReasons.push(`品类：${row.category}`);
-    }
-    if (matchedTags.length) matchReasons.push(`标签：${matchedTags.join('、')}`);
-    const matchScore: number = requestedTags.length
-      ? Math.round(matchedTags.length / requestedTags.length * 100)
-      : query?.category && row.category === query.category ? 100 : 0;
+    const relevance = calculateSearchRelevance({
+      requestedCategory: query?.category,
+      requestedTags: splitTagText(query?.tags),
+      styleCategory: row.category,
+      manualTags: row.tags,
+      aiTags: row.aiTags,
+      descriptiveText: [
+        row.name, row.notes, row.aiDescription, row.material, row.color,
+        row.garmentType, row.silhouette,
+      ].join(' '),
+    });
     return {
       isComplete:!missing.length, assetFlags:assetFlags(assets), patternVersion:pattern?.version || '', patternExtension:pattern?.extension || '',
       id: row.id, code: row.code, name: row.name, category: row.category, gender: row.gender,
@@ -148,14 +146,15 @@ export class LibraryService {
       aiDescription: row.aiDescription,
       aiIndexStatus: isAiIndexStatus(row.aiIndexStatus) ? row.aiIndexStatus : 'pending',
       aiIndexedAt: row.aiIndexedAt?.toISOString() || null,
-      matchedTags, matchReasons, matchScore,
+      matchedTags: relevance.matchedTags,
+      matchReasons: relevance.matchReasons,
+      matchScore: relevance.matchScore,
       createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
     };
   }
 
   async list(userId: string, query: LibraryQuery): Promise<LibraryList> {
     const conditions: SQL[] = [];
-    if (query.category) conditions.push(eq(garmentStyle.category, query.category));
     if (query.gender) conditions.push(eq(garmentStyle.gender, query.gender));
     if(query.state==='archived')conditions.push(eq(garmentStyle.status,'archived'));
     else if (query.status) conditions.push(eq(garmentStyle.status, query.status));
@@ -180,7 +179,7 @@ export class LibraryService {
         .map(normalizeTag)
         .filter(Boolean),
     )].slice(0, 12);
-    const matchCount = sql<number>`cardinality(ARRAY(
+    const exactTagMatchCount = sql<number>`cardinality(ARRAY(
       SELECT unnest(string_to_array(${requestedTags.join(',')}, ','))
       INTERSECT
       SELECT unnest(string_to_array(
@@ -188,14 +187,56 @@ export class LibraryService {
         ','
       ))
     ))`;
-    if (requestedTags.length) {
-      conditions.push(sql<boolean>`
+    const tagRecall: SQL | undefined = requestedTags.length
+      ? sql<boolean>`
         string_to_array(${requestedTags.join(',')}, ',')
         && string_to_array(
           concat(${garmentStyle.tags}, ',', ${garmentStyle.aiTags}),
           ','
         )
-      `);
+      `
+      : undefined;
+    const categoryRecall: SQL | undefined = query.category
+      ? or(...categorySearchTerms(query.category).map((term: string) =>
+          ilike(
+            garmentStyle.category,
+            `%${term.replace(/[\\%_]/gu, '\\$&')}%`,
+          ),
+        ))
+      : undefined;
+    const categoryExact: SQL<boolean> = query.category
+      ? or(...categoryExactSearchTerms(query.category).map((term: string) =>
+          sql<boolean>`lower(trim(${garmentStyle.category})) = lower(${term})`,
+        )) as SQL<boolean>
+      : sql<boolean>`false`;
+    const categoryRecallExpression: SQL<boolean> = query.category
+      ? categoryRecall as SQL<boolean>
+      : sql<boolean>`false`;
+    const descriptiveText = sql<string>`concat_ws(
+      ' ',
+      ${garmentStyle.name},
+      ${garmentStyle.notes},
+      ${garmentStyle.aiDescription},
+      ${garmentStyle.material},
+      ${garmentStyle.color},
+      ${garmentStyle.garmentType},
+      ${garmentStyle.silhouette}
+    )`;
+    const descriptiveRecall: SQL | undefined = requestedTags.length
+      ? or(...requestedTags.flatMap(tagSearchTerms).map((term: string) =>
+          ilike(
+            descriptiveText,
+            `%${term.replace(/[\\%_]/gu, '\\$&')}%`,
+          ),
+        ))
+      : undefined;
+    const relevanceRecall: SQL | undefined = or(
+      categoryRecall,
+      tagRecall,
+      descriptiveRecall,
+    );
+    if (relevanceRecall) {
+      conditions.push(relevanceRecall);
     }
     if (query.hasImage) {
       const imageQuery = this.db.select({ id: garmentAsset.id }).from(garmentAsset).where(and(
@@ -229,16 +270,78 @@ export class LibraryService {
     const page: number = query.page || 1;
     const pageSize: number = query.pageSize || 24;
     const [{ total }] = await this.db.select({ total: count() }).from(garmentStyle).where(and(...conditions));
+    const descriptiveTagMatches: SQL<number>[] = requestedTags.map((tag: string) => {
+      const exactTagMatch: SQL<boolean> = sql<boolean>`
+        ${tag} = ANY(
+          string_to_array(
+            concat(${garmentStyle.tags}, ',', ${garmentStyle.aiTags}),
+            ','
+          )
+        )
+      `;
+      const descriptionMatch: SQL | undefined = or(
+        ...tagSearchTerms(tag).map((term: string) =>
+          ilike(
+            descriptiveText,
+            `%${term.replace(/[\\%_]/gu, '\\$&')}%`,
+          ),
+        ),
+      );
+      return sql<number>`CASE
+        WHEN NOT (${exactTagMatch}) AND ${descriptionMatch} THEN 1
+        ELSE 0
+      END`;
+    });
+    const descriptiveTagMatchCount: SQL<number> = descriptiveTagMatches.length
+      ? sql<number>`(${sql.join(descriptiveTagMatches, sql` + `)})`
+      : sql<number>`0`;
+    const tagWeight: number = query.category ? 50 : 90;
+    const categoryExactWeight: number = query.category ? 50 : 0;
+    const categoryPartialWeight: number = query.category ? 30 : 0;
+    const matchScoreExpression = sql<number>`CASE
+      WHEN ${requestedTags.length} > 0 THEN LEAST(100,
+        (CASE
+          WHEN ${categoryExact} THEN ${categoryExactWeight}
+          WHEN ${categoryRecallExpression} THEN ${categoryPartialWeight}
+          ELSE 0
+        END) +
+        (${exactTagMatchCount}::numeric /
+          ${Math.max(1, requestedTags.length)} * ${tagWeight}) +
+        (${descriptiveTagMatchCount}::numeric /
+          ${Math.max(1, requestedTags.length)} * 10)
+      )
+      WHEN ${Boolean(query.category)} THEN
+        CASE
+          WHEN ${categoryExact} THEN 100
+          WHEN ${categoryRecallExpression} THEN 70
+          ELSE 0
+        END
+      ELSE 0
+    END`;
+    const relevanceOrder: SQL[] = [desc(matchScoreExpression)];
+    if (requestedTags.length) {
+      relevanceOrder.push(desc(exactTagMatchCount));
+    }
+    if (query.category) {
+      relevanceOrder.push(desc(categoryExact));
+      relevanceOrder.push(desc(categoryRecallExpression));
+    }
+    if (requestedTags.length) {
+      relevanceOrder.push(desc(descriptiveTagMatchCount));
+    }
+    const defaultOrder: SQL[] = [
+      query.sort === 'code'
+        ? asc(garmentStyle.code)
+        : query.sort === 'created'
+          ? desc(garmentStyle.createdAt)
+          : desc(garmentStyle.updatedAt),
+      desc(garmentStyle.id),
+    ];
     const rows: StyleRow[] = await this.db.select().from(garmentStyle).where(and(...conditions))
       .orderBy(
-        requestedTags.length
-          ? desc(matchCount)
-          : query.sort === 'code'
-            ? asc(garmentStyle.code)
-            : query.sort === 'created'
-              ? desc(garmentStyle.createdAt)
-              : desc(garmentStyle.updatedAt),
-        desc(garmentStyle.id),
+        ...(query.category || requestedTags.length
+          ? [...relevanceOrder, desc(garmentStyle.updatedAt), desc(garmentStyle.id)]
+          : defaultOrder),
       )
       .limit(pageSize).offset((page - 1) * pageSize);
     const ids = rows.map((row: StyleRow) => row.id);

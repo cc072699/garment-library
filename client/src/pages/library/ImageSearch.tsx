@@ -134,7 +134,7 @@ const ImageSearch: React.FC = () => {
         从一张图，找到可参考的款式。
       </h1>
       <p className="mt-2 text-xs leading-6 text-muted-foreground">
-        AI 提取可观察的品类与结构标签，人工确认后再检索。候选款是否适合复用，仍由板师判断。
+        AI 提取可观察的品类与结构标签，人工确认后再检索。系统会结合标签、品类和描述给出分层候选，是否适合复用仍由板师判断。
       </p>
     </div>
 
@@ -247,7 +247,7 @@ const ImageSearch: React.FC = () => {
             </Button>
           </div>
           <p className="text-[10px] leading-5 text-muted-foreground">
-            多标签按任一命中召回，并按命中数量排序；品类作为筛选条件。
+            标签精确重合优先；同品类、相近品类和描述相关作为补充召回，结果按综合匹配度排序。
           </p>
         </div>
 
@@ -262,7 +262,7 @@ const ImageSearch: React.FC = () => {
           确认并查找候选款式<ArrowRight />
         </Button>
         <div className="border-t border-border pt-4 text-[10px] leading-6 text-muted-foreground">
-          当前版本采用“图片理解 → 标准化标签 → 人工确认 → 标签召回”。系统不会把成衣照片直接当作展开纸样进行比对。
+          当前版本采用“图片理解 → 标准化标签 → 人工确认 → 分层召回”。系统不会把成衣照片直接当作展开纸样进行比对。
         </div>
       </section>
     </div>
@@ -272,7 +272,7 @@ const ImageSearch: React.FC = () => {
         <h2 className="text-sm font-semibold">
           候选款式 <span className="ml-2 text-xs font-normal text-muted-foreground">{results.data?.total ?? '—'} 款</span>
         </h2>
-        <p className="text-[10px] text-muted-foreground">卡片会标出命中的标签；请查看图片和纸样后确认。</p>
+        <p className="text-[10px] text-muted-foreground">按综合匹配度排序；卡片会说明品类、标签或描述命中的原因。</p>
       </div>
       {results.isFetching
         ? <div className="p-12 text-center text-sm text-muted-foreground">
@@ -290,8 +290,8 @@ const ImageSearch: React.FC = () => {
               </div>
             : <div className="rounded-md border border-dashed bg-white/50 p-12 text-center">
                 <Search className="mx-auto mb-3 size-8 text-muted-foreground" />
-                <h3 className="text-sm">没有找到符合当前特征的款式</h3>
-                <p className="mt-2 text-xs leading-6 text-muted-foreground">可减少标签、放宽品类，或为历史图片补充 AI 标签。</p>
+                <h3 className="text-sm">没有找到可参考的款式</h3>
+                <p className="mt-2 text-xs leading-6 text-muted-foreground">系统已尝试标签、品类和描述匹配。可减少标签，或为历史图片补充 AI 标签。</p>
               </div>}
     </section>}
   </div>;

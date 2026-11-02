@@ -16,7 +16,7 @@ import {
 } from '@shared/api.interface';
 import type {
   RequiredKind, AiIndexStatus, AiReviewInput, AssetBatchInput,
-  AssetBatchResult, BatchInput, BatchResult, AssetEditInput,
+  AssetBatchResult, BatchInput, BatchResult, AssetDeleteResult, AssetEditInput,
   ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, DxfPreview,
   GarmentAsset, GarmentStyle, LibraryConfig, LibraryList, LibraryQuery,
   LibraryStats, StyleDetail, StyleInput,
@@ -722,6 +722,91 @@ export class LibraryService {
     }
     await this.workspace.record(userId,styleId,'asset_update',`更新资料：${saved.name} · ${saved.version}`);
     return this.mapAsset(saved);
+  }
+
+  async deleteAsset(
+    userId: string,
+    styleId: string,
+    assetId: string,
+  ): Promise<AssetDeleteResult> {
+    await this.styleById(styleId);
+    const [asset] = await this.db.select().from(garmentAsset).where(and(
+      eq(garmentAsset.id, assetId),
+      eq(garmentAsset.styleId, styleId),
+    )).limit(1);
+    if (!asset) throw new NotFoundException('资料不存在');
+
+    const [linked] = await this.db.select({ total: count() })
+      .from(garmentAsset)
+      .where(and(
+        eq(garmentAsset.styleId, styleId),
+        eq(garmentAsset.relatedAssetId, assetId),
+      ));
+    const linkedPreviewsCleared: number = Number(linked?.total || 0);
+
+    await this.db.transaction(async (tx) => {
+      await tx.update(garmentStyle).set({
+        coverAssetId: null,
+        updatedAt: new Date(),
+        updatedBy: userId,
+      }).where(and(
+        eq(garmentStyle.id, styleId),
+        eq(garmentStyle.coverAssetId, assetId),
+      ));
+      await tx.update(garmentAsset).set({
+        relatedAssetId: null,
+        updatedAt: new Date(),
+        updatedBy: userId,
+      }).where(and(
+        eq(garmentAsset.styleId, styleId),
+        eq(garmentAsset.relatedAssetId, assetId),
+      ));
+      await tx.delete(garmentAsset).where(and(
+        eq(garmentAsset.id, assetId),
+        eq(garmentAsset.styleId, styleId),
+      ));
+    });
+
+    let storageDeleted: boolean = false;
+    if (asset.storage === 'app' && asset.bucketId && asset.filePath) {
+      try {
+        await this.files.from(asset.bucketId).remove([asset.filePath]);
+        storageDeleted = true;
+      } catch (error) {
+        this.logger.warn(
+          `资料记录已删除，但存储文件清理失败 asset=${asset.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    if (IMAGE_EXTENSIONS.includes(asset.extension)) {
+      try {
+        await this.refreshStyleAiIndex(styleId);
+      } catch (error) {
+        this.logger.warn(
+          `资料已删除，但款式 AI 标签汇总刷新失败 style=${styleId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    await this.workspace.record(
+      userId,
+      styleId,
+      'asset_delete',
+      `删除资料：${asset.name}${linkedPreviewsCleared
+        ? `，解除 ${linkedPreviewsCleared} 个预览图关联`
+        : ''}`,
+    );
+
+    return {
+      success: true,
+      storage: isStorageKind(asset.storage) ? asset.storage : 'app',
+      storageDeleted,
+      linkedPreviewsCleared,
+    };
   }
 
   async reviewAssetAi(

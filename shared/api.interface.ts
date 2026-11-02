@@ -71,6 +71,12 @@ export interface LibraryQuery {
 }
 export interface LibraryFacets { categories: string[]; brands: string[]; seasons: string[]; baseSizes: string[]; tags: string[] }
 export interface AssetEditInput { name: string; kind: AssetKind; version: string; notes: string }
+export interface AssetDeleteResult {
+  success: boolean;
+  storage: StorageKind;
+  storageDeleted: boolean;
+  linkedPreviewsCleared: number;
+}
 export interface ErpImportRow { code: string; values: Partial<Omit<StyleInput, 'code'>> }
 export interface ErpImportInput { rows: ErpImportRow[]; updateExisting: boolean }
 export interface ErpImportResult {

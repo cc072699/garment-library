@@ -1,7 +1,7 @@
 import { WorkspaceService } from './workspace.service';
 import { SettingsDto, CollectionDto, BatchDto, ActivityQueryDto } from './library.dto';
 import {
-  Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post,
+  Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post,
   Put, Query, Req, UnauthorizedException,
 } from '@nestjs/common';
 import { NeedLogin } from '@lark-apaas/fullstack-nestjs-core';
@@ -118,6 +118,15 @@ export class LibraryController {
   editAsset(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string,
     @Param('assetId', ParseUUIDPipe) assetId: string, @Body() body: AssetEditDto) {
     return this.library.editAsset(this.user(req), id, assetId, body);
+  }
+
+  @Delete('styles/:id/assets/:assetId')
+  deleteAsset(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+  ) {
+    return this.library.deleteAsset(this.user(req), id, assetId);
   }
 
   @Put('styles/:id/assets/:assetId/ai-review')

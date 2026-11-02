@@ -7,14 +7,14 @@ import type {
   AiReviewInput, AssetBatchInput, AssetBatchResult, WorkspaceOverview,
   LibrarySettings, CollectionInput, ActivityList, ActivityQuery, BatchInput,
   BatchResult, AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets,
-  AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig,
+  AssetDeleteResult, AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig,
   DxfPreview, LibraryList,
   ImageAnalysisInput, ImageAnalysisResponse, LibraryQuery, LibraryStats,
   StyleDetail, StyleInput,
 } from '@shared/api.interface';
 import { normalizeImageAnalysis } from '@shared/image-analysis';
 
-async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, data?: unknown, params?: object): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, data?: unknown, params?: object): Promise<T> {
   try {
     const timeout: number =
       url.endsWith('/import') || url.endsWith('/assets/batch')
@@ -102,6 +102,12 @@ export function useStyleMutations() {
     mutationFn: ({ id, assetId, body }: { id: string; assetId: string; body: AssetEditInput }) => request<GarmentAsset>('PUT', `${root}/styles/${id}/assets/${assetId}`, body),
     retry: false, onSuccess: refresh,
   });
+  const deleteAsset = useMutation({
+    mutationFn: ({ id, assetId }: { id: string; assetId: string }) =>
+      request<AssetDeleteResult>('DELETE', `${root}/styles/${id}/assets/${assetId}`),
+    retry: false,
+    onSuccess: refresh,
+  });
   const reviewAi = useMutation({
     mutationFn: ({
       id,
@@ -124,7 +130,7 @@ export function useStyleMutations() {
   const collection=useMutation({mutationFn:({id,body}:{id?:string;body:CollectionInput})=>request<{id:string}>(id?'PUT':'POST',id?`${root}/collections/${id}`:`${root}/collections`,body),retry:false,onSuccess:refresh});
   const batch=useMutation({mutationFn:(body:BatchInput)=>request<BatchResult>('POST',`${root}/batch`,body),retry:false,onSuccess:refresh});
   return {
-    create, update, attach, attachBatch, cover, editAsset, reviewAi, importErp,
+    create, update, attach, attachBatch, cover, editAsset, deleteAsset, reviewAi, importErp,
     settings, collection, batch,
   };
 }

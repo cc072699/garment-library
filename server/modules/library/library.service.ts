@@ -27,6 +27,7 @@ import {
   tagSearchTerms,
 } from '@shared/image-analysis';
 import { ImageAnalysisService } from './image-analysis.service';
+import { AssetUrlService } from './asset-url.service';
 
 type StyleRow = typeof garmentStyle.$inferSelect;
 type AssetRow = typeof garmentAsset.$inferSelect;
@@ -49,6 +50,7 @@ export class LibraryService {
     @Inject(FileService) private readonly files: FileService,
     private readonly workspace: WorkspaceService,
     private readonly imageAnalysis: ImageAnalysisService,
+    private readonly assetUrls: AssetUrlService,
   ) {}
 
   async config(userId: string): Promise<LibraryConfig> {
@@ -66,8 +68,7 @@ export class LibraryService {
     if (row.storage === 'drive') return row.driveUrl || null;
     if (!row.filePath || !row.bucketId) return null;
     try {
-      const url: string = await this.files.from(row.bucketId).createSignedUrl(row.filePath, 3600);
-      return url || null;
+      return await this.assetUrls.resolve(row.bucketId, row.filePath, 3600);
     } catch (error) {
       this.logger.warn(`附件访问链接生成失败 asset=${row.id}: ${error instanceof Error ? error.message : String(error)}`);
       return null;

@@ -1,15 +1,19 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { DRIZZLE_DATABASE, FileService, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
+import { DRIZZLE_DATABASE, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { garmentActivity, garmentAsset, garmentCollection, garmentLibrarySettings, garmentStyle } from '@server/database/schema';
 import { REQUIRED_KINDS } from '@shared/api.interface';
 import type { ActivityList, ActivityQuery, CollectionInput, LibraryCollection, LibrarySettings, RequiredKind, WorkspaceOverview } from '@shared/api.interface';
 import { IMAGE_EXTENSIONS, PHOTO_KINDS, inSystemCollection, missingKinds } from '@shared/library-domain';
+import { AssetUrlService } from './asset-url.service';
 
 @Injectable()
 export class WorkspaceService {
   private readonly logger=new Logger(WorkspaceService.name);
-  constructor(@Inject(DRIZZLE_DATABASE) private readonly db:PostgresJsDatabase,@Inject(FileService) private readonly files:FileService){}
+  constructor(
+    @Inject(DRIZZLE_DATABASE) private readonly db:PostgresJsDatabase,
+    private readonly assetUrls:AssetUrlService,
+  ){}
 
   async settings(_userId:string):Promise<LibrarySettings>{
     const [row]=await this.db.select().from(garmentLibrarySettings)
@@ -75,7 +79,7 @@ export class WorkspaceService {
       const matchedIds=new Set(matches.map((s)=>s.id));
       const cover=visibleAssets.find((a)=>matchedIds.has(a.styleId)&&a.storage==='app'&&IMAGE_EXTENSIONS.includes(a.extension)&&PHOTO_KINDS.includes(a.kind));
       let coverUrl:string|null=null;
-      if(cover){try{coverUrl=await this.files.from(cover.bucketId).createSignedUrl(cover.filePath,3600);}catch(e){this.logger.warn(`资料集封面暂不可用：${String(e)}`);}}
+      if(cover){try{coverUrl=await this.assetUrls.resolve(cover.bucketId,cover.filePath,3600);}catch(e){this.logger.warn(`资料集封面暂不可用：${String(e)}`);}}
       return {...c,count:matches.length,coverUrl};
     }));
     return {settings,totals:{styles:active.length,images:visibleAssets.filter((a)=>IMAGE_EXTENSIONS.includes(a.extension)).length,prj:visibleAssets.filter((a)=>a.extension==='prj').length,complete,incomplete:active.length-complete,archived:styles.length-active.length},collections:[...results.filter((c)=>!c.system),...results.filter((c)=>c.system)],updatedAt:styles[0]?.updatedAt.toISOString()||null};

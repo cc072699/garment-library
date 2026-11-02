@@ -35,7 +35,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
   linkedPreviews,
   onClose,
 }) => {
-  const preview = usePrjPreview(styleId, asset.id, true);
+  const preview = usePrjPreview(styleId, asset.id, !asset.previewError);
   const linkedPdfs = linkedPreviews.filter((item) =>
     item.extension === 'pdf' && item.url);
   const hasLinkedPreviews = linkedPreviews.length > 0;
@@ -83,14 +83,14 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
           )}
         </div>
 
-        {preview.isLoading && (
+        {!asset.previewError && preview.isLoading && (
           <div className="archive-empty min-h-[420px]">
             <Loader2 className="size-6 animate-spin text-[#197e82]" />
             <p>正在读取 PRJ 纸样坐标...</p>
           </div>
         )}
 
-        {preview.error && (
+        {(asset.previewError || preview.error) && (
           <div className="workspace-ai-review-panel min-h-[280px] items-start">
             <div>
               <p className="flex items-center gap-2 text-sm font-semibold">
@@ -98,7 +98,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
                 当前文件无法安全预览
               </p>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-                {getApiErrorMessage(
+                {asset.previewError || getApiErrorMessage(
                   preview.error,
                   '未识别到可展示的 ET PRJ 轮廓。',
                 )}
@@ -132,7 +132,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
           </div>
         )}
 
-        {preview.data && (
+        {!asset.previewError && preview.data && (
           <DxfViewer preview={preview.data} defaultAllLines />
         )}
       </DialogContent>

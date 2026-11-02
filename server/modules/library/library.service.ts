@@ -14,7 +14,8 @@ import {
   isStyleStatus,
 } from '@shared/api.interface';
 import type {
-  RequiredKind, AiIndexStatus, BatchInput, BatchResult, AssetEditInput,
+  RequiredKind, AiIndexStatus, AiReviewInput, AssetBatchInput,
+  AssetBatchResult, BatchInput, BatchResult, AssetEditInput,
   ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, DxfPreview,
   GarmentAsset, GarmentStyle, LibraryConfig, LibraryList, LibraryQuery,
   LibraryStats, StyleDetail, StyleInput,
@@ -235,8 +236,11 @@ export class LibraryService {
       tagRecall,
       descriptiveRecall,
     );
-    if (relevanceRecall) {
-      conditions.push(relevanceRecall);
+    if (query.matchMode === 'ranked') {
+      if (relevanceRecall) conditions.push(relevanceRecall);
+    } else {
+      if (query.category) conditions.push(categoryExact);
+      if (requestedTags.length && tagRecall) conditions.push(tagRecall);
     }
     if (query.hasImage) {
       const imageQuery = this.db.select({ id: garmentAsset.id }).from(garmentAsset).where(and(
@@ -339,7 +343,8 @@ export class LibraryService {
     ];
     const rows: StyleRow[] = await this.db.select().from(garmentStyle).where(and(...conditions))
       .orderBy(
-        ...(query.category || requestedTags.length
+        ...(query.matchMode === 'ranked' &&
+        (query.category || requestedTags.length)
           ? [...relevanceOrder, desc(garmentStyle.updatedAt), desc(garmentStyle.id)]
           : defaultOrder),
       )
@@ -396,14 +401,16 @@ export class LibraryService {
         .includes(asset.kind),
     );
     const statuses: string[] = imageAssets.map((asset) => asset.aiStatus);
+    const confirmed = imageAssets.filter((asset) => asset.aiStatus === 'ready');
     let status: AiIndexStatus = 'pending';
-    if (statuses.includes('ready')) status = 'ready';
-    else if (statuses.includes('processing')) status = 'processing';
+    if (statuses.includes('processing')) status = 'processing';
+    else if (confirmed.length && statuses.includes('pending')) status = 'processing';
+    else if (confirmed.length) status = 'ready';
     else if (imageAssets.length && statuses.every((value) => value === 'failed')) {
       status = 'failed';
     }
-    const tags: string = mergeTags(...imageAssets.map((asset) => asset.aiTags));
-    const description: string = imageAssets
+    const tags: string = mergeTags(...confirmed.map((asset) => asset.aiTags));
+    const description: string = confirmed
       .map((asset) => asset.aiDescription.trim())
       .filter(Boolean)
       .slice(0, 3)
@@ -446,7 +453,12 @@ export class LibraryService {
     return this.mapStyle(row, userId);
   }
 
-  async attach(userId: string, styleId: string, body: AssetInput): Promise<GarmentAsset> {
+  async attach(
+    userId: string,
+    styleId: string,
+    body: AssetInput,
+    recordActivity = true,
+  ): Promise<GarmentAsset> {
     await this.styleById(styleId);
     const extension: string = body.extension.toLowerCase().replace(/^\./u, '');
     if (body.kind === 'pattern_preview' && !IMAGE_EXTENSIONS.includes(extension) && extension !== 'pdf') {
@@ -523,8 +535,8 @@ export class LibraryService {
       relatedAssetId,
       aiTags: hasAiResult ? aiAnalysis.tags : '',
       aiDescription: hasAiResult ? aiAnalysis.description : '',
-      aiStatus: hasAiResult ? 'ready' : 'pending',
-      aiIndexedAt: hasAiResult ? new Date() : null,
+      aiStatus: 'pending',
+      aiIndexedAt: null,
       createdBy: userId,
       updatedBy: userId,
     }).returning();
@@ -539,8 +551,62 @@ export class LibraryService {
     await this.db.update(garmentStyle).set({ updatedAt: new Date(), updatedBy: userId })
       .where(eq(garmentStyle.id, styleId));
     await this.refreshStyleAiIndex(styleId);
-    await this.workspace.record(userId,styleId,'upload',`添加资料：${row.name} · ${row.version}`);
+    if (recordActivity) {
+      await this.workspace.record(
+        userId,
+        styleId,
+        'upload',
+        `资料入库：${row.name} · ${row.version}`,
+      );
+    }
     return this.mapAsset(row);
+  }
+
+  async attachBatch(
+    userId: string,
+    styleId: string,
+    body: AssetBatchInput,
+  ): Promise<AssetBatchResult> {
+    await this.styleById(styleId);
+    const items: AssetBatchResult['items'] = [];
+    for (const input of body.items) {
+      try {
+        const asset: GarmentAsset = await this.attach(
+          userId,
+          styleId,
+          input,
+          false,
+        );
+        items.push({
+          name: input.name,
+          success: true,
+          asset,
+          error: '',
+        });
+      } catch (error) {
+        items.push({
+          name: input.name,
+          success: false,
+          asset: null,
+          error: error instanceof BadRequestException ||
+            error instanceof ConflictException ||
+            error instanceof ForbiddenException
+            ? error.message
+            : '资料保存失败，请重试',
+        });
+      }
+    }
+    const succeeded: number = items.filter((item) => item.success).length;
+    const failed: number = items.length - succeeded;
+    if (items.length) {
+      await this.workspace.record(
+        userId,
+        styleId,
+        'upload_batch',
+        `资料入库：成功 ${succeeded} 个${failed ? `，失败 ${failed} 个` : ''}`,
+      );
+    }
+    return { items };
   }
 
   async cover(userId: string, styleId: string, assetId: string): Promise<{ success: boolean }> {
@@ -602,6 +668,65 @@ export class LibraryService {
     return this.mapAsset(saved);
   }
 
+  async reviewAssetAi(
+    userId: string,
+    styleId: string,
+    assetId: string,
+    body: AiReviewInput,
+  ): Promise<GarmentAsset> {
+    await this.styleById(styleId);
+    const [asset] = await this.db.select().from(garmentAsset).where(and(
+      eq(garmentAsset.id, assetId),
+      eq(garmentAsset.styleId, styleId),
+    )).limit(1);
+    if (!asset) throw new NotFoundException('资料不存在');
+    if (!IMAGE_EXTENSIONS.includes(asset.extension)) {
+      throw new BadRequestException('只有图片资料需要确认 AI 标签');
+    }
+    const analysis = normalizeImageAnalysis({
+      tags: body.tags,
+      description: body.description,
+    });
+    if (body.action === 'confirm' && !analysis.tags && !analysis.description) {
+      throw new BadRequestException('请至少保留一个标签或一段描述');
+    }
+    const confirmed: boolean = body.action === 'confirm';
+    const [saved] = await this.db.update(garmentAsset).set({
+      aiTags: confirmed ? analysis.tags : '',
+      aiDescription: confirmed ? analysis.description : '',
+      aiStatus: confirmed ? 'ready' : 'failed',
+      aiIndexedAt: confirmed ? new Date() : null,
+      updatedAt: new Date(),
+      updatedBy: userId,
+    }).where(eq(garmentAsset.id, assetId)).returning();
+    if (confirmed) {
+      try {
+        await this.imageAnalysis.confirmAssetAnalysis(
+          userId,
+          saved.id,
+          saved.sha256,
+          analysis,
+        );
+      } catch (error) {
+        this.logger.warn(
+          `AI 复核记录更新失败 asset=${saved.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    await this.refreshStyleAiIndex(styleId);
+    await this.workspace.record(
+      userId,
+      styleId,
+      confirmed ? 'ai_confirm' : 'ai_clear',
+      confirmed
+        ? `确认图片标签：${saved.name}`
+        : `忽略图片 AI 标签：${saved.name}`,
+    );
+    return this.mapAsset(saved);
+  }
+
   async importErp(userId: string, body: ErpImportInput): Promise<ErpImportResult> {
     const result: ErpImportResult = { created: 0, updated: 0, skipped: 0, errors: [] };
     const seen = new Set<string>();
@@ -625,7 +750,6 @@ export class LibraryService {
         if (existing) {
           await this.db.update(garmentStyle).set({ ...this.clean(input), updatedBy: userId, updatedAt: new Date() })
             .where(eq(garmentStyle.id, existing.id));
-          await this.workspace.record(userId,existing.id,'import',`从 ERP 更新款式：${code}`);
           result.updated++;
         } else {
           const rows = await this.db.insert(garmentStyle).values({
@@ -637,13 +761,19 @@ export class LibraryService {
             updatedBy: userId,
           })
             .onConflictDoNothing({ target: garmentStyle.code }).returning({ id: garmentStyle.id });
-          if (rows.length) {result.created++;await this.workspace.record(userId,rows[0].id,'import',`从 ERP 导入款式：${code}`);} else result.skipped++;
+          if (rows.length) result.created++; else result.skipped++;
         }
       } catch (error) {
         this.logger.warn(`ERP import failed for ${code}: ${error instanceof Error ? error.message : String(error)}`);
         result.errors.push({ code, message: error instanceof BadRequestException || error instanceof ConflictException ? error.message : '导入失败，请检查后重试' });
       }
     }
+    await this.workspace.record(
+      userId,
+      null,
+      'erp_import',
+      `ERP 批量建档：新增 ${result.created}，更新 ${result.updated}，跳过 ${result.skipped}，失败 ${result.errors.length}`,
+    );
     return result;
   }
 
@@ -653,7 +783,12 @@ export class LibraryService {
     const rows=await this.db.select({id:garmentStyle.id}).from(garmentStyle).where(condition);
     if(rows.length!==ids.length)throw new NotFoundException('部分款式不存在，请刷新后重试');
     const changed=await this.db.update(garmentStyle).set({status:body.status,updatedAt:new Date(),updatedBy:userId}).where(condition).returning({id:garmentStyle.id});
-    for(const row of changed)await this.workspace.record(userId,row.id,body.status==='archived'?'archive':'restore',body.status==='archived'?'归档款式':'恢复款式');
+    await this.workspace.record(
+      userId,
+      null,
+      body.status==='archived'?'archive':'restore',
+      `${body.status==='archived'?'归档':'恢复'} ${changed.length} 个款式`,
+    );
     return {updated:changed.length};
   }
 

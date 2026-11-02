@@ -35,7 +35,11 @@ const ImageSearch: React.FC = () => {
   const [tags, setTags] = useState('');
   const [tagDraft, setTagDraft] = useState('');
   const [search, setSearch] = useState<SearchState | null>(null);
-  const results = useLibrary({ ...search, pageSize: 24 });
+  const results = useLibrary({
+    ...search,
+    matchMode: 'ranked',
+    pageSize: 24,
+  });
   const tagList: string[] = splitTagText(tags);
 
   useEffect(() => {

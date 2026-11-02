@@ -31,7 +31,7 @@ export const ImportDialog: React.FC<{onClose: () => void}> = ({onClose}) => {
   };
   const busy = api.importErp.isPending || reading;
   return <Dialog open onOpenChange={(v) => {if(!v && !busy)onClose();}}><DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
-    <DialogHeader><DialogTitle>导入款式</DialogTitle><DialogDescription>选择 ERP 导出的 CSV，按款号建立或更新档案。</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>ERP 批量建档</DialogTitle><DialogDescription>仅导入款式主档字段；图片、PRJ、预览图和工艺资料在款式档案中统一入库。</DialogDescription></DialogHeader>
     {!api.importErp.data ? <>
       <div className="rounded-md border border-dashed p-5"><FileSpreadsheet className="mb-3 size-6 text-muted-foreground" /><Input aria-label="选择 ERP CSV 文件" type="file" accept=".csv" disabled={busy} onChange={(e) => void read(e.target.files?.[0])} /><p className="mt-3 text-xs text-muted-foreground">必需表头：款号（或型号）。可选：款名、品牌、品类、服装类型、基码、季节、面料、颜色、尺码、廓形、备注。每批最多 100 款。</p></div>
       {reading && <p className="text-sm text-muted-foreground">正在读取…</p>}

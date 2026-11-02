@@ -3,7 +3,10 @@ import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, ValidateNested, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
 } from 'class-validator';
 import { ASSET_KINDS, STORAGE_KINDS, STYLE_STATUSES, REQUIRED_KINDS } from '@shared/api.interface';
-import type { AssetInput, CoverInput, DxfPreview, ImageAnalysis, LibraryQuery, StyleInput } from '@shared/api.interface';
+import type {
+  AiReviewInput, AssetBatchInput, AssetInput, CoverInput, DxfPreview,
+  ImageAnalysis, LibraryQuery, StyleInput,
+} from '@shared/api.interface';
 
 export class StyleDto implements StyleInput {
   @IsString() @IsNotEmpty() @MaxLength(120) code!: string;
@@ -41,6 +44,7 @@ export class ErpImportDto {
 export class ListDto implements LibraryQuery {
   @IsOptional() @IsIn(['styles','patterns','documents']) section?: 'styles' | 'patterns' | 'documents';
   @IsOptional() @IsIn(['all','incomplete','complete','archived']) state?: 'all' | 'incomplete' | 'complete' | 'archived';
+  @IsOptional() @IsIn(['exact','ranked']) matchMode?: 'exact' | 'ranked';
   @IsOptional() @IsString() @MaxLength(80) collection?: string;
   @IsOptional() @IsString() @MaxLength(200) q?: string;
   @IsOptional() @IsString() @MaxLength(500) tags?: string;
@@ -74,6 +78,27 @@ export class AssetDto implements AssetInput {
   @IsString() @MaxLength(2000) previewError!: string;
   @IsOptional() @IsUUID() relatedAssetId?: string | null;
   @IsOptional() @IsObject() aiAnalysis?: ImageAnalysis | null;
+}
+export class AssetBatchDto implements AssetBatchInput {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => AssetDto)
+  items!: AssetDto[];
+}
+export class AiReviewDto implements AiReviewInput {
+  @IsString()
+  @IsIn(['confirm', 'clear'])
+  action!: 'confirm' | 'clear';
+
+  @IsString()
+  @MaxLength(2000)
+  tags!: string;
+
+  @IsString()
+  @MaxLength(500)
+  description!: string;
 }
 export class CoverDto implements CoverInput {
   @IsUUID() assetId!: string;

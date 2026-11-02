@@ -7,8 +7,8 @@ import {
 import { NeedLogin } from '@lark-apaas/fullstack-nestjs-core';
 import type { Request } from 'express';
 import {
-  AssetDto, AssetEditDto, ErpImportDto, CoverDto, ImageAnalysisDto, ListDto,
-  StyleDto,
+  AiReviewDto, AssetBatchDto, AssetDto, AssetEditDto, ErpImportDto, CoverDto,
+  ImageAnalysisDto, ListDto, StyleDto,
 } from './library.dto';
 import { LibraryService } from './library.service';
 import { ImageAnalysisService } from './image-analysis.service';
@@ -96,10 +96,34 @@ export class LibraryController {
     return this.library.attach(this.user(req), id, body);
   }
 
+  @Post('styles/:id/assets/batch')
+  attachBatch(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: AssetBatchDto,
+  ) {
+    return this.library.attachBatch(this.user(req), id, body);
+  }
+
   @Put('styles/:id/assets/:assetId')
   editAsset(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string,
     @Param('assetId', ParseUUIDPipe) assetId: string, @Body() body: AssetEditDto) {
     return this.library.editAsset(this.user(req), id, assetId, body);
+  }
+
+  @Put('styles/:id/assets/:assetId/ai-review')
+  reviewAssetAi(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+    @Body() body: AiReviewDto,
+  ) {
+    return this.library.reviewAssetAi(
+      this.user(req),
+      id,
+      assetId,
+      body,
+    );
   }
 
   @Patch('styles/:id/cover')

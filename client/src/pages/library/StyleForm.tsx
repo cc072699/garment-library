@@ -87,7 +87,7 @@ export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange,
             <SelectContent>{(['draft','archived'] as const).map((v) => <SelectItem key={v} value={v}>{v==='archived'?'已归档':'使用中'}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
         </div></details>
         <div className="flex flex-wrap justify-end gap-3 border-t pt-4"><Button variant="outline" type="button" disabled={busy} onClick={() => onOpenChange(false)}>取消</Button>
-          <Button type="submit" disabled={busy}>{busy && <Loader2 className="animate-spin" />}{style ? '保存修改' : '创建并添加资料'}</Button></div>
+          <Button type="submit" disabled={busy}>{busy && <Loader2 className="animate-spin" />}{style ? '保存修改' : '创建档案'}</Button></div>
       </form></Form>
     </DialogContent>
   </Dialog>;

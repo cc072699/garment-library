@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
-import { FileUp, ImagePlus, Loader2, Link2, CheckCircle2, AlertCircle, File } from 'lucide-react';
+import {
+  AlertCircle, CheckCircle2, File as FileIcon, FileUp, ImagePlus,
+  Link2, Loader2, Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
-import { ASSET_KINDS, ASSET_KIND_LABELS } from '@shared/api.interface';
-import type { AssetInput, AssetKind, GarmentAsset } from '@shared/api.interface';
+import {
+  ASSET_KINDS, ASSET_KIND_LABELS,
+} from '@shared/api.interface';
+import type {
+  AssetInput, AssetKind, GarmentAsset,
+} from '@shared/api.interface';
+import { inferAssetKind } from '@shared/library-domain';
 import {
   analyzeImage, prepareUpload, useStyleMutations,
 } from '@client/src/api/library';
@@ -14,157 +18,500 @@ import { getApiErrorMessage } from '@client/src/lib/api-error';
 import { Button } from '@client/src/components/ui/button';
 import { Input } from '@client/src/components/ui/input';
 import { Textarea } from '@client/src/components/ui/textarea';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@client/src/components/ui/dialog';
-import { Form, FormField, FormControl, FormItem, FormLabel, FormMessage } from '@client/src/components/ui/form';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@client/src/components/ui/select';
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+} from '@client/src/components/ui/dialog';
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@client/src/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@client/src/components/ui/tabs';
 import { formatBytes, isImage } from './dxf';
 
-const schema = z.object({
-  source: z.enum(['app', 'drive']), kind: z.enum(ASSET_KINDS), version: z.string().trim().min(1, '请填写版本'),
-  notes: z.string().max(2000), files: z.array(z.instanceof(globalThis.File)).max(20, '每批最多20个文件'),
-  driveUrl: z.string().max(2000), name: z.string().max(255),
-  relatedAssetId: z.string(),
-});
-type Values = z.infer<typeof schema>;
-interface UploadDialogProps { styleId: string; open: boolean; onOpenChange: (open: boolean) => void; initialKind?: AssetKind; styleCode?: string; existingAssets?: GarmentAsset[] }
-interface Outcome { name: string; success: boolean; message: string }
+interface UploadDialogProps {
+  styleId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  initialKind?: AssetKind;
+  styleCode?: string;
+  existingAssets?: GarmentAsset[];
+}
 
-export const UploadDialog: React.FC<UploadDialogProps> = ({ styleId, open, onOpenChange, initialKind='garment', styleCode, existingAssets=[] }) => {
+interface UploadDraft {
+  key: string;
+  file: File;
+  kind: AssetKind;
+  version: string;
+  notes: string;
+  relatedAssetId: string;
+}
+
+interface Outcome {
+  name: string;
+  success: boolean;
+  message: string;
+}
+
+export const UploadDialog: React.FC<UploadDialogProps> = ({
+  styleId,
+  open,
+  onOpenChange,
+  initialKind = 'other',
+  styleCode,
+  existingAssets = [],
+}) => {
   const api = useStyleMutations();
-  const [progress,setProgress]=useState({done:0,total:0});
-  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: {
-    source: 'app', kind: initialKind, version: 'V1', notes: '', files: [],
-    driveUrl: '', name: '', relatedAssetId: '',
-  } });
-  const files = form.watch('files');
-  const source = form.watch('source');
-  const kind = form.watch('kind');
+  const [source, setSource] = useState<'app' | 'drive'>('app');
+  const [drafts, setDrafts] = useState<UploadDraft[]>([]);
+  const [driveName, setDriveName] = useState('');
+  const [driveUrl, setDriveUrl] = useState('');
+  const [driveKind, setDriveKind] = useState<AssetKind>(initialKind);
+  const [driveVersion, setDriveVersion] = useState('V1');
+  const [driveNotes, setDriveNotes] = useState('');
+  const [driveRelatedAssetId, setDriveRelatedAssetId] = useState('');
+  const [preparing, setPreparing] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [outcomes, setOutcomes] = useState<Outcome[]>([]);
+  const busy = preparing || api.attachBatch.isPending;
   const patternAssets = existingAssets.filter((asset) =>
     asset.extension === 'prj' || asset.kind === 'pattern',
   );
-  const save = useMutation({
-    retry: false,
-    mutationFn: async (data: Values): Promise<Outcome[]> => {
-      if (data.source==='drive') {
-        const extension = data.name.split('.').pop()?.toLowerCase() || '';
-        const body: AssetInput = {
-          name: data.name, kind: data.kind, extension, mimeType: 'application/octet-stream', bytes: 0,
-          storage: 'drive', filePath: '', bucketId: '', driveUrl: data.driveUrl,
-          version: data.version, notes: data.notes, sha256: '', preview: null,
-          previewError: '',
-          relatedAssetId: data.kind === 'pattern_preview'
-            ? data.relatedAssetId || null
-            : null,
-        };
-        await api.attach.mutateAsync({ id: styleId, body });
-        return [{ name: data.name, success: true, message: '已关联' }];
+
+  const updateDraft = (key: string, patch: Partial<UploadDraft>) => {
+    setDrafts((values: UploadDraft[]) => values.map((item) =>
+      item.key === key ? { ...item, ...patch } : item,
+    ));
+  };
+
+  const addFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files: File[] = Array.from(event.target.files || []);
+    const available: number = Math.max(0, 20 - drafts.length);
+    const accepted: File[] = files.slice(0, available);
+    if (files.length > available) toast.error('每批最多上传 20 个文件');
+    const additions: UploadDraft[] = accepted.map((file: File) => ({
+      key: `${file.name}-${file.size}-${file.lastModified}-${crypto.randomUUID()}`,
+      file,
+      kind: inferAssetKind(file.name, initialKind),
+      version: 'V1',
+      notes: '',
+      relatedAssetId: '',
+    }));
+    setDrafts((values: UploadDraft[]) => [...values, ...additions]);
+    setOutcomes([]);
+    event.target.value = '';
+  };
+
+  const removeDraft = (key: string) => {
+    setDrafts((values: UploadDraft[]) => values.filter((item) => item.key !== key));
+    setOutcomes([]);
+  };
+
+  const buildPreparedItem = async (
+    draft: UploadDraft,
+  ): Promise<{ item: AssetInput; note: string }> => {
+    if (!draft.version.trim()) throw new Error('请填写资料版本');
+    if (
+      draft.kind === 'pattern_preview' &&
+      !isImage(draft.file.name.split('.').pop() || '') &&
+      !draft.file.name.toLowerCase().endsWith('.pdf')
+    ) {
+      throw new Error('版型预览请选择图片或 PDF');
+    }
+    const prepared = await prepareUpload(draft.file);
+    let aiAnalysis: AssetInput['aiAnalysis'] = null;
+    let aiNote = '';
+    if (
+      isImage(prepared.extension) &&
+      !['pattern_preview', 'size_sheet'].includes(draft.kind)
+    ) {
+      try {
+        const response = await analyzeImage(draft.file);
+        aiAnalysis = response.analysis;
+        aiNote = response.cached ? '，已复用识图缓存' : '，AI 标签待确认';
+      } catch {
+        aiNote = '，AI 识别未完成';
       }
-      const results: Outcome[] = [];
-      setProgress({done:0,total:data.files.length});
-      for (const file of data.files) {
+    }
+    return {
+      note: aiNote,
+      item: {
+        ...prepared,
+        name: draft.file.name,
+        kind: draft.kind,
+        storage: 'app',
+        driveUrl: '',
+        version: draft.version.trim(),
+        notes: draft.notes,
+        relatedAssetId: draft.kind === 'pattern_preview'
+          ? draft.relatedAssetId || null
+          : null,
+        aiAnalysis,
+      },
+    };
+  };
+
+  const submitFiles = async () => {
+    if (!drafts.length) {
+      toast.error('请选择需要入库的文件');
+      return;
+    }
+    if (drafts.some((draft) => !draft.version.trim())) {
+      toast.error('请为每个文件填写资料版本');
+      return;
+    }
+    setPreparing(true);
+    setOutcomes([]);
+    setProgress({ done: 0, total: drafts.length });
+    const preparedItems: AssetInput[] = [];
+    const notes = new Map<string, string>();
+    const localFailures: Outcome[] = [];
+    try {
+      for (let index = 0; index < drafts.length; index += 1) {
+        const draft: UploadDraft = drafts[index];
         try {
-          const ext=file.name.split('.').pop()?.toLowerCase() || '';
-          if (data.kind==='pattern_preview' && !isImage(ext) && ext!=='pdf') throw new Error('预览图请选择图片或 PDF');
-          const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
-          const sha256=[...new Uint8Array(hash)].map((b)=>b.toString(16).padStart(2,'0')).join('');
-          if(existingAssets.some((a)=>a.sha256===sha256 && a.version===data.version)) throw new Error('当前版本已存在相同文件');
-          const prepared = await prepareUpload(file);
-          const savedKind = data.kind==='garment' && !isImage(prepared.extension)
-            ? (['dxf','prj'].includes(prepared.extension) ? 'pattern' : 'other') : data.kind;
-          let aiAnalysis: AssetInput['aiAnalysis'] = null;
-          let aiNote = '';
-          if (isImage(prepared.extension) && !['pattern_preview','size_sheet'].includes(savedKind)) {
-            try {
-              const response = await analyzeImage(file);
-              aiAnalysis = response.analysis;
-              aiNote = response.cached ? '，已复用图片识别缓存' : '，已保存 AI 标签';
-            } catch {
-              aiNote = '；AI 识别未完成，图片已正常保存';
-            }
-          }
-          const body: AssetInput = {
-            ...prepared, name: file.name, kind: savedKind, storage: 'app',
-            driveUrl: '', version: data.version, notes: data.notes,
-            relatedAssetId: savedKind === 'pattern_preview'
-              ? data.relatedAssetId || null
-              : null,
-            aiAnalysis,
-          };
-          await api.attach.mutateAsync({ id: styleId, body });
-          results.push({ name: file.name, success: true, message: `已保存${aiNote}` });
+          const prepared = await buildPreparedItem(draft);
+          preparedItems.push(prepared.item);
+          notes.set(draft.file.name, prepared.note);
         } catch (error) {
-          results.push({ name: file.name, success: false, message: getApiErrorMessage(error,
-            error instanceof Error ? error.message : '上传未完成，请重试') });
+          localFailures.push({
+            name: draft.file.name,
+            success: false,
+            message: getApiErrorMessage(
+              error,
+              error instanceof Error ? error.message : '文件上传失败',
+            ),
+          });
         }
-        setProgress({done:results.length,total:data.files.length});
+        setProgress({ done: index + 1, total: drafts.length });
       }
-      return results;
-    },
-    onSuccess: (results: Outcome[]) => {
-      const success = results.filter((r: Outcome) => r.success).length;
-      if (success) toast.success(`已保存 ${success} 份资料`);
-      if (success<results.length) toast.error('部分资料未保存，请查看下方结果后重试');
-      const failed=new Set(results.filter((r)=>!r.success).map((r)=>r.name));
-      form.setValue('files',form.getValues('files').filter((f)=>failed.has(f.name)));
-      if(success===results.length)onOpenChange(false);
-    },
-    onError: (error) => toast.error(getApiErrorMessage(error, '保存失败，请检查链接和权限')),
-  });
-  const submit = form.handleSubmit((data: Values) => {
-    if (data.source==='app' && !data.files.length) { form.setError('files', { message: '请选择需要添加的文件' }); return; }
-    if (data.source==='drive' && !data.name.trim()) { form.setError('name', { message: '请填写包含扩展名的文件名称' }); return; }
-    if (data.source==='drive' && !data.driveUrl.startsWith('https://')) { form.setError('driveUrl', { message: '请填写飞书云盘文件的 HTTPS 链接' }); return; }
-    save.mutate(data);
-  });
-  return <Dialog open={open} onOpenChange={(v: boolean) => { if (!save.isPending) onOpenChange(v); }}>
-    <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto rounded-lg">
-      <DialogHeader><DialogTitle className="text-xl">添加资料</DialogTitle>
-        <DialogDescription>{styleCode ? `款号 ${styleCode}` : '选择需要添加的图片或文件'}</DialogDescription></DialogHeader>
-      <Form {...form}><form className="space-y-5" onSubmit={submit}><fieldset disabled={save.isPending} className="space-y-5">
-        <Tabs value={source} onValueChange={(v: string) => { if (v==='app'||v==='drive') form.setValue('source', v); save.reset(); }}>
-          <TabsList className="grid w-full grid-cols-2"><TabsTrigger value="app"><FileUp className="mr-2 size-4" />上传文件</TabsTrigger>
-            <TabsTrigger value="drive"><Link2 className="mr-2 size-4" />云盘链接</TabsTrigger></TabsList></Tabs>
-        {source==='app' ? <FormField control={form.control} name="files" render={({ field }) => <FormItem>
-          <div className="rounded-md border border-dashed border-primary/30 bg-primary/[0.035] p-6 text-center">
-            <ImagePlus className="mx-auto mb-3 size-8 text-primary" /><FormLabel className="mb-2 block text-base">选择文件</FormLabel>
-            <p className="mb-4 text-xs text-muted-foreground">图片、PRJ、PDF 等文件 · 单个不超过 20MB</p>
-            <FormControl><Input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.dxf,.prj,.pdf,.ai,.dst,.pes,.plt,.zip"
-              disabled={save.isPending} className="bg-white text-left" name={field.name} ref={field.ref} onBlur={field.onBlur}
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) => { field.onChange(Array.from(event.target.files || [])); save.reset(); }} /></FormControl>
-          </div><FormMessage />
-          {files.length>0 && <div className="space-y-1.5 rounded-lg bg-muted/50 p-3">{files.map((f: globalThis.File, i: number) =>
-            <div key={i} className="flex items-center gap-2 text-xs"><File className="size-3.5 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{f.name}</span><span className="text-muted-foreground">{formatBytes(f.size)}</span></div>)}</div>}
-        </FormItem>} /> : <div className="space-y-4">
-          <FormField control={form.control} name="name" render={({ field }) => <FormItem><FormLabel>文件名称（包含扩展名）</FormLabel><FormControl><Input {...field} placeholder="例如 B0294.prj" /></FormControl><FormMessage /></FormItem>} />
-          <FormField control={form.control} name="driveUrl" render={({ field }) => <FormItem><FormLabel>飞书云盘文件链接</FormLabel><FormControl><Input {...field} placeholder="https://…feishu.cn/file/…" /></FormControl><FormMessage /></FormItem>} />
-        </div>}
-        <div className="grid grid-cols-2 gap-4"><FormField control={form.control} name="kind" render={({ field }) => <FormItem><FormLabel>资料用途</FormLabel>
-          <Select value={field.value} onValueChange={field.onChange}><FormControl><SelectTrigger className="w-full"><SelectValue /></SelectTrigger></FormControl><SelectContent>
-            {ASSET_KINDS.map((v) => <SelectItem key={v} value={v}>{ASSET_KIND_LABELS[v]}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
+      if (!preparedItems.length) {
+        setOutcomes(localFailures);
+        toast.error('没有文件成功进入待登记状态');
+        return;
+      }
+      const result = await api.attachBatch.mutateAsync({
+        id: styleId,
+        body: { items: preparedItems },
+      });
+      const serverOutcomes: Outcome[] = result.items.map((item) => ({
+        name: item.name,
+        success: item.success,
+        message: item.success
+          ? `已入库${notes.get(item.name) || ''}`
+          : item.error,
+      }));
+      const combined: Outcome[] = [...localFailures, ...serverOutcomes];
+      setOutcomes(combined);
+      const succeeded: number = combined.filter((item) => item.success).length;
+      if (succeeded) toast.success(`资料入库完成：成功 ${succeeded} 个`);
+      if (succeeded < combined.length) {
+        toast.error('部分资料未入库，请查看失败原因');
+      } else {
+        onOpenChange(false);
+      }
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, '资料入库失败，请重试'));
+    } finally {
+      setPreparing(false);
+    }
+  };
+
+  const submitDrive = async () => {
+    if (!driveName.trim()) {
+      toast.error('请填写包含扩展名的文件名称');
+      return;
+    }
+    if (!driveUrl.startsWith('https://')) {
+      toast.error('请填写飞书云盘文件的 HTTPS 链接');
+      return;
+    }
+    const extension: string =
+      driveName.split('.').pop()?.toLowerCase() || '';
+    const body: AssetInput = {
+      name: driveName.trim(),
+      kind: driveKind,
+      extension,
+      mimeType: 'application/octet-stream',
+      bytes: 0,
+      storage: 'drive',
+      filePath: '',
+      bucketId: '',
+      driveUrl: driveUrl.trim(),
+      version: driveVersion.trim(),
+      notes: driveNotes,
+      sha256: '',
+      preview: null,
+      previewError: '',
+      relatedAssetId: driveKind === 'pattern_preview'
+        ? driveRelatedAssetId || null
+        : null,
+      aiAnalysis: null,
+    };
+    try {
+      const result = await api.attachBatch.mutateAsync({
+        id: styleId,
+        body: { items: [body] },
+      });
+      const item = result.items[0];
+      if (item?.success) {
+        toast.success('云盘资料已关联');
+        onOpenChange(false);
+      } else {
+        toast.error(item?.error || '云盘资料关联失败');
+      }
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, '云盘资料关联失败'));
+    }
+  };
+
+  return <Dialog open={open} onOpenChange={(next: boolean) => {
+    if (!busy) onOpenChange(next);
+  }}>
+    <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
+      <DialogHeader>
+        <DialogTitle className="text-xl">资料入库</DialogTitle>
+        <DialogDescription>
+          {styleCode ? `款号 ${styleCode} · ` : ''}
+          一批文件可混合上传，系统会逐项判断用途，保存后只生成一条汇总记录。
+        </DialogDescription>
+      </DialogHeader>
+      <Tabs
+        value={source}
+        onValueChange={(value: string) => {
+          if (value === 'app' || value === 'drive') {
+            setSource(value);
+            setOutcomes([]);
+          }
+        }}
+      >
+        <TabsList className="grid w-full grid-cols-2">
+          <TabsTrigger value="app"><FileUp className="mr-2 size-4" />本地上传</TabsTrigger>
+          <TabsTrigger value="drive"><Link2 className="mr-2 size-4" />云盘链接</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {source === 'app' ? <div className="space-y-4">
+        <div className="rounded-md border border-dashed border-primary/30 bg-primary/[0.035] p-5">
+          <ImagePlus className="mb-3 size-7 text-primary" />
+          <p className="text-sm font-medium">选择图片、PRJ、PDF 或工艺文件</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            每批最多 20 个文件，单个不超过 20MB。图片会自动识图，标签确认后才进入检索。
+          </p>
+          <Input
+            className="mt-4 bg-white"
+            type="file"
+            multiple
+            accept=".jpg,.jpeg,.png,.webp,.dxf,.prj,.pdf,.ai,.dst,.pes,.plt,.zip"
+            disabled={busy}
+            onChange={addFiles}
+          />
         </div>
-        {kind==='pattern_preview'&&<FormField control={form.control} name="relatedAssetId" render={({ field }) => <FormItem>
-          <FormLabel>关联版型原件（建议选择）</FormLabel>
-          <Select value={field.value||'none'} onValueChange={(value)=>field.onChange(value==='none'?'':value)}>
-            <FormControl><SelectTrigger className="w-full"><SelectValue placeholder="选择对应的 PRJ 版本" /></SelectTrigger></FormControl>
+        {drafts.length > 0 && <div className="space-y-3">
+          {drafts.map((draft: UploadDraft, index: number) =>
+            <section key={draft.key} className="archive-upload-item">
+              <div className="flex items-start gap-3">
+                <span className="archive-file-icon">
+                  {draft.file.name.split('.').pop()?.toUpperCase() || 'FILE'}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">
+                    {index + 1}. {draft.file.name}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {formatBytes(draft.file.size)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`移除 ${draft.file.name}`}
+                  disabled={busy}
+                  onClick={() => removeDraft(draft.key)}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_150px]">
+                <label className="grid gap-2 text-xs">
+                  资料用途
+                  <Select
+                    value={draft.kind}
+                    onValueChange={(value: AssetKind) =>
+                      updateDraft(draft.key, {
+                        kind: value,
+                        relatedAssetId: value === 'pattern_preview'
+                          ? draft.relatedAssetId
+                          : '',
+                      })}
+                  >
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {ASSET_KINDS.map((kind: AssetKind) =>
+                        <SelectItem key={kind} value={kind}>
+                          {ASSET_KIND_LABELS[kind]}
+                        </SelectItem>,
+                      )}
+                    </SelectContent>
+                  </Select>
+                </label>
+                <label className="grid gap-2 text-xs">
+                  版本 / 尺码
+                  <Input
+                    value={draft.version}
+                    maxLength={100}
+                    onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                      updateDraft(draft.key, { version: event.target.value })}
+                  />
+                </label>
+              </div>
+              {draft.kind === 'pattern_preview' && <label className="mt-3 grid gap-2 text-xs">
+                关联版型原件
+                <Select
+                  value={draft.relatedAssetId || 'none'}
+                  onValueChange={(value: string) =>
+                    updateDraft(draft.key, {
+                      relatedAssetId: value === 'none' ? '' : value,
+                    })}
+                >
+                  <SelectTrigger><SelectValue placeholder="选择对应的 PRJ 版本" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">暂不关联</SelectItem>
+                    {patternAssets.map((asset) =>
+                      <SelectItem key={asset.id} value={asset.id}>
+                        {asset.name} · {asset.version}
+                      </SelectItem>,
+                    )}
+                  </SelectContent>
+                </Select>
+              </label>}
+              <details className="mt-3 rounded-md bg-muted/40 px-3 py-2">
+                <summary className="cursor-pointer text-xs text-muted-foreground">
+                  单文件备注
+                </summary>
+                <Textarea
+                  className="mt-3"
+                  value={draft.notes}
+                  rows={2}
+                  maxLength={2000}
+                  placeholder="例如 正面成衣图、客户确认版、M 码尺寸表"
+                  onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) =>
+                    updateDraft(draft.key, { notes: event.target.value })}
+                />
+              </details>
+            </section>,
+          )}
+        </div>}
+      </div> : <div className="space-y-4">
+        <label className="grid gap-2 text-sm">
+          文件名称（包含扩展名）
+          <Input
+            value={driveName}
+            placeholder="例如 B0294.prj"
+            maxLength={255}
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              setDriveName(event.target.value)}
+          />
+        </label>
+        <label className="grid gap-2 text-sm">
+          飞书云盘文件链接
+          <Input
+            value={driveUrl}
+            placeholder="https://…feishu.cn/file/…"
+            maxLength={2000}
+            onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+              setDriveUrl(event.target.value)}
+          />
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="grid gap-2 text-sm">
+            资料用途
+            <Select
+              value={driveKind}
+              onValueChange={(value: AssetKind) => setDriveKind(value)}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>{ASSET_KINDS.map((kind: AssetKind) =>
+                <SelectItem key={kind} value={kind}>
+                  {ASSET_KIND_LABELS[kind]}
+                </SelectItem>,
+              )}</SelectContent>
+            </Select>
+          </label>
+          <label className="grid gap-2 text-sm">
+            版本 / 尺码
+            <Input
+              value={driveVersion}
+              maxLength={100}
+              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                setDriveVersion(event.target.value)}
+            />
+          </label>
+        </div>
+        {driveKind === 'pattern_preview' && <label className="grid gap-2 text-sm">
+          关联版型原件
+          <Select
+            value={driveRelatedAssetId || 'none'}
+            onValueChange={(value: string) =>
+              setDriveRelatedAssetId(value === 'none' ? '' : value)}
+          >
+            <SelectTrigger><SelectValue placeholder="选择对应的 PRJ 版本" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="none">暂不关联</SelectItem>
-              {patternAssets.map((asset)=><SelectItem key={asset.id} value={asset.id}>{asset.name} · {asset.version}</SelectItem>)}
+              {patternAssets.map((asset) =>
+                <SelectItem key={asset.id} value={asset.id}>
+                  {asset.name} · {asset.version}
+                </SelectItem>,
+              )}
             </SelectContent>
           </Select>
-          <p className="text-[10px] leading-5 text-muted-foreground">用于确认这张预览图对应哪个 PRJ 版本；没有 PRJ 时可先上传原件。</p>
-          <FormMessage />
-        </FormItem>} />}
-        <details className="rounded-md border px-3 py-2"><summary className="cursor-pointer text-xs text-muted-foreground">版本与备注</summary><div className="mt-3 space-y-4">          <FormField control={form.control} name="version" render={({ field }) => <FormItem><FormLabel>资料版本 / 尺码</FormLabel><FormControl><Input {...field} placeholder="例如 V1 · M码" /></FormControl><FormMessage /></FormItem>} />
-        <FormField control={form.control} name="notes" render={({ field }) => <FormItem><FormLabel>资料备注</FormLabel><FormControl><Textarea {...field} rows={2} placeholder="例如 正面成衣图、客户参考图、初版纸样" /></FormControl><FormMessage /></FormItem>} />
-</div></details>
-        {save.data && <div className="space-y-2 rounded-md border bg-muted/20 p-3" aria-live="polite">{save.data.map((r: Outcome, i: number) => <div key={i} className="flex gap-2 text-xs">
-          {r.success ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" /> : <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />}
-          <div className="min-w-0"><p className="break-words font-medium">{r.name}</p><p className="mt-1 text-muted-foreground">{r.message}</p></div></div>)}</div>}
-        </fieldset>
-        <div className="flex flex-wrap justify-end gap-3 border-t pt-4"><Button type="button" variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>取消</Button>
-          <Button type="submit" disabled={save.isPending}>{save.isPending ? <Loader2 className="animate-spin" /> : <FileUp />}{save.isPending ? `正在保存 ${progress.done}/${progress.total}…` : source==='app' ? '上传' : '关联云盘文件'}</Button></div>
-      </form></Form>
+        </label>}
+        <label className="grid gap-2 text-sm">
+          资料备注
+          <Textarea
+            value={driveNotes}
+            rows={3}
+            maxLength={2000}
+            onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) =>
+              setDriveNotes(event.target.value)}
+          />
+        </label>
+      </div>}
+
+      {busy && source === 'app' && <div className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
+        <Loader2 className="mr-2 inline size-4 animate-spin" />
+        正在处理 {progress.done}/{progress.total} 个文件
+      </div>}
+      {outcomes.length > 0 && <div className="space-y-2 rounded-md border p-3" aria-live="polite">
+        {outcomes.map((outcome: Outcome, index: number) =>
+          <div key={`${outcome.name}-${index}`} className="flex gap-2 text-xs">
+            {outcome.success
+              ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
+              : <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />}
+            <div className="min-w-0">
+              <p className="break-words font-medium">{outcome.name}</p>
+              <p className="mt-1 text-muted-foreground">{outcome.message}</p>
+            </div>
+          </div>,
+        )}
+      </div>}
+      <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => onOpenChange(false)}
+        >
+          取消
+        </Button>
+        <Button
+          type="button"
+          disabled={busy || (source === 'app' ? !drafts.length : !driveName || !driveUrl)}
+          onClick={() => void (source === 'app' ? submitFiles() : submitDrive())}
+        >
+          {busy ? <Loader2 className="animate-spin" /> : <FileIcon />}
+          {busy ? '正在入库…' : '确认入库'}
+        </Button>
+      </div>
     </DialogContent>
   </Dialog>;
 };

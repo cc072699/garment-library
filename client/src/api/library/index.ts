@@ -4,7 +4,11 @@ import { getDataloom } from '@lark-apaas/client-toolkit/dataloom';
 import { capabilityClient } from '@lark-apaas/client-toolkit';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  WorkspaceOverview, LibrarySettings, CollectionInput, ActivityList, ActivityQuery, BatchInput, BatchResult, AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig, LibraryList,
+  AiReviewInput, AssetBatchInput, AssetBatchResult, WorkspaceOverview,
+  LibrarySettings, CollectionInput, ActivityList, ActivityQuery, BatchInput,
+  BatchResult, AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets,
+  AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig,
+  LibraryList,
   ImageAnalysisInput, ImageAnalysisResponse, LibraryQuery, LibraryStats,
   StyleDetail, StyleInput,
 } from '@shared/api.interface';
@@ -12,7 +16,13 @@ import { normalizeImageAnalysis } from '@shared/image-analysis';
 
 async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, data?: unknown, params?: object): Promise<T> {
   try {
-    const response = await axiosForBackend<T>({ method, url, data, params, timeout: url.endsWith('/import') ? 120000 : 20000 });
+    const timeout: number =
+      url.endsWith('/import') || url.endsWith('/assets/batch')
+        ? 120000
+        : 20000;
+    const response = await axiosForBackend<T>({
+      method, url, data, params, timeout,
+    });
     if (response.status === 403) throw new Error('当前账号没有操作权限');
     return response.data;
   } catch (error) {
@@ -64,6 +74,12 @@ export function useStyleMutations() {
     mutationFn: ({ id, body }: { id: string; body: AssetInput }) => request<GarmentAsset>('POST', `${root}/styles/${id}/assets`, body),
     retry: false, onSuccess: refresh,
   });
+  const attachBatch = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: AssetBatchInput }) =>
+      request<AssetBatchResult>('POST', `${root}/styles/${id}/assets/batch`, body),
+    retry: false,
+    onSuccess: refresh,
+  });
   const cover = useMutation({
     mutationFn: ({ id, assetId }: { id: string; assetId: string }) => request<{ success: boolean }>('PATCH', `${root}/styles/${id}/cover`, { assetId }),
     retry: false, onSuccess: refresh,
@@ -72,11 +88,31 @@ export function useStyleMutations() {
     mutationFn: ({ id, assetId, body }: { id: string; assetId: string; body: AssetEditInput }) => request<GarmentAsset>('PUT', `${root}/styles/${id}/assets/${assetId}`, body),
     retry: false, onSuccess: refresh,
   });
+  const reviewAi = useMutation({
+    mutationFn: ({
+      id,
+      assetId,
+      body,
+    }: {
+      id: string;
+      assetId: string;
+      body: AiReviewInput;
+    }) => request<GarmentAsset>(
+      'PUT',
+      `${root}/styles/${id}/assets/${assetId}/ai-review`,
+      body,
+    ),
+    retry: false,
+    onSuccess: refresh,
+  });
   const importErp = useMutation({ mutationFn: (body: ErpImportInput) => request<ErpImportResult>('POST', `${root}/import`, body), retry: false, onSuccess: refresh });
   const settings=useMutation({mutationFn:(body:LibrarySettings)=>request<LibrarySettings>('PUT',`${root}/settings`,body),retry:false,onSuccess:refresh});
   const collection=useMutation({mutationFn:({id,body}:{id?:string;body:CollectionInput})=>request<{id:string}>(id?'PUT':'POST',id?`${root}/collections/${id}`:`${root}/collections`,body),retry:false,onSuccess:refresh});
   const batch=useMutation({mutationFn:(body:BatchInput)=>request<BatchResult>('POST',`${root}/batch`,body),retry:false,onSuccess:refresh});
-  return { create, update, attach, cover, editAsset, importErp, settings, collection, batch };
+  return {
+    create, update, attach, attachBatch, cover, editAsset, reviewAi, importErp,
+    settings, collection, batch,
+  };
 }
 
 export async function fileSha256(file: File): Promise<string> {

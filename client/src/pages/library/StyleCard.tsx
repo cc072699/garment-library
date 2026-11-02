@@ -2,6 +2,7 @@ import React from 'react';
 import {Link,useLocation} from 'react-router-dom';
 import {FileText,ImageIcon} from 'lucide-react';
 import type {GarmentStyle} from '@shared/api.interface';
+import {completenessLabel} from '@shared/library-domain';
 import {Image} from '@client/src/components/ui/image';
 import {Checkbox} from '@client/src/components/ui/checkbox';
 
@@ -18,7 +19,7 @@ export const StyleCard:React.FC<StyleCardProps>=({style,selected=false,onSelect,
   <div className="workspace-card-visual"><Link state={{librarySearch:location.search}} to={`/styles/${style.id}`} className="archive-card-photo" aria-label={`查看 ${style.code}`}>{style.coverUrl?<Image src={style.coverUrl} alt={`${style.code} ${style.name}`} sizes="(max-width:600px) 45vw, (max-width:1000px) 30vw, 25vw" />:<div className="flex flex-col items-center gap-3 text-[#abb6ae]"><ImageIcon size={32} strokeWidth={1} /><span className="text-xs">暂无图片</span></div>}</Link>
    {onSelect&&<span className="workspace-card-check"><Checkbox aria-label={`选择 ${style.code}`} checked={selected} onCheckedChange={(v)=>onSelect(v===true)} /></span>}{style.imageCount>0&&<span className="workspace-photo-count">{style.imageCount}张</span>}
   </div>
-  <div className="archive-card-body"><div className="flex flex-wrap items-center gap-2"><Link state={{librarySearch:location.search}} to={`/styles/${style.id}`} className="archive-card-code">{style.code}</Link><span className={`workspace-badge ${style.status==='archived'?'muted':style.isComplete?'ready':'pending'}`}>{style.status==='archived'?'已归档':style.isComplete?'已齐套':'待整理'}</span></div>
+  <div className="archive-card-body"><div className="flex flex-wrap items-center gap-2"><Link state={{librarySearch:location.search}} to={`/styles/${style.id}`} className="archive-card-code">{style.code}</Link><span className={`workspace-badge ${style.status==='archived'?'muted':style.isComplete?'ready':'pending'}`}>{style.status==='archived'?'已归档':completenessLabel(style.missingItems.length)}</span></div>
    <p className="archive-card-name">{style.name}</p><p className="workspace-card-attributes">{[style.category!=='其他'?style.category:'',style.baseSize?`${style.baseSize}码`:'',style.season].filter(Boolean).join(' · ')||'款式档案'}</p>
    {showMatch&&style.matchReasons.length>0&&<div className="mt-2 flex items-start gap-2 text-[10px] text-primary">
      <p className="line-clamp-2 flex-1">命中：{style.matchReasons.join(' · ')}</p>

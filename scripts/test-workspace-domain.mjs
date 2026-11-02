@@ -4,7 +4,10 @@ import test from 'node:test';
 import ts from 'typescript';
 const source=await readFile(new URL('../shared/library-domain.ts',import.meta.url),'utf8');
 const output=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {assetFlags,missingKinds,inSystemCollection,csvCell}=await import('data:text/javascript;base64,'+Buffer.from(output).toString('base64'));
+const {
+ assetFlags,completenessLabel,csvCell,inferAssetKind,inSystemCollection,
+ missingKinds,styleUsageLabel,
+}=await import('data:text/javascript;base64,'+Buffer.from(output).toString('base64'));
 
 test('completeness follows the configured documents and never requires a generated pattern image',()=>{
  const assets=[{extension:'webp',kind:'garment'},{extension:'prj',kind:'pattern'}];
@@ -31,4 +34,18 @@ test('CSV export escapes formulas, quotation marks and embedded line breaks',()=
  assert.equal(csvCell('@SUM(A1)'),'"\'@SUM(A1)"');
  assert.equal(csvCell('00123'),'"00123"');
  assert.equal(csvCell('a"b\nc'),'"a""b\nc"');
+});
+test('mixed uploads infer a useful purpose from each file',()=>{
+ assert.equal(inferAssetKind('正面成衣.webp'),'garment');
+ assert.equal(inferAssetKind('B0294.prj'),'pattern');
+ assert.equal(inferAssetKind('绣花.dst'),'embroidery');
+ assert.equal(inferAssetKind('版型总览.pdf','pattern_preview'),'pattern_preview');
+ assert.equal(inferAssetKind('说明.pdf'),'other');
+});
+test('usage status and completeness remain separate concepts',()=>{
+ assert.equal(styleUsageLabel('draft'),'使用中');
+ assert.equal(styleUsageLabel('ready'),'使用中');
+ assert.equal(styleUsageLabel('archived'),'已归档');
+ assert.equal(completenessLabel(0),'资料齐套');
+ assert.equal(completenessLabel(3),'缺 3 项');
 });

@@ -7,7 +7,7 @@ export type StyleStatus = (typeof STYLE_STATUSES)[number];
 export const AI_INDEX_STATUSES = ['pending', 'processing', 'ready', 'failed'] as const;
 export type AiIndexStatus = (typeof AI_INDEX_STATUSES)[number];
 export const STYLE_STATUS_LABELS: Record<StyleStatus, string> = {
-  draft: '资料整理中', ready: '可参考复用', archived: '已归档',
+  draft: '使用中', ready: '使用中', archived: '已归档',
 };
 export const ASSET_KINDS = ['garment', 'design', 'detail', 'print', 'embroidery', 'pattern', 'pattern_preview', 'size_sheet', 'craft', 'other'] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
@@ -66,6 +66,7 @@ export interface LibraryQuery {
   sort?: 'updated' | 'code' | 'created';
   section?: 'styles' | 'patterns' | 'documents';
   state?: 'all' | 'incomplete' | 'complete' | 'archived';
+  matchMode?: 'exact' | 'ranked';
   collection?: string;
 }
 export interface LibraryFacets { categories: string[]; brands: string[]; seasons: string[]; baseSizes: string[]; tags: string[] }
@@ -95,6 +96,11 @@ export interface ImageAnalysisInput {
   sourceSha256: string; analysis: ImageAnalysis; durationMs: number;
   status?: 'success' | 'confirmed';
 }
+export interface AiReviewInput {
+  action: 'confirm' | 'clear';
+  tags: string;
+  description: string;
+}
 export interface CoverInput { assetId: string }
 
 export const REQUIRED_KINDS = ['garment','pattern','size_sheet','craft'] as const;
@@ -109,6 +115,11 @@ export interface WorkspaceOverview {
   collections: LibraryCollection[]; updatedAt: string | null;
 }
 export interface LibraryActivity { id: string; styleId: string | null; styleCode: string; action: string; message: string; createdAt: string }
+export interface AssetBatchInput { items: AssetInput[] }
+export interface AssetBatchItemResult {
+  name: string; success: boolean; asset: GarmentAsset | null; error: string;
+}
+export interface AssetBatchResult { items: AssetBatchItemResult[] }
 export interface BatchInput { ids: string[]; status: 'draft' | 'archived' }
 export interface BatchResult { updated: number }
 

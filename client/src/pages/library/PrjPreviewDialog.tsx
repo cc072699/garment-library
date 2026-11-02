@@ -23,6 +23,7 @@ interface PrjPreviewDialogProps {
   styleCode: string;
   styleName: string;
   asset: GarmentAsset;
+  linkedPreviews: GarmentAsset[];
   onClose: () => void;
 }
 
@@ -31,9 +32,13 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
   styleCode,
   styleName,
   asset,
+  linkedPreviews,
   onClose,
 }) => {
   const preview = usePrjPreview(styleId, asset.id, true);
+  const linkedPdfs = linkedPreviews.filter((item) =>
+    item.extension === 'pdf' && item.url);
+  const hasLinkedPreviews = linkedPreviews.length > 0;
 
   return (
     <Dialog open onOpenChange={(open) => {
@@ -47,7 +52,8 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
             <span className="workspace-badge pending">未校准</span>
           </DialogTitle>
           <DialogDescription>
-            {asset.name} · 已读取文件内部坐标，尚未与 ET 官方显示完成校准。
+            {asset.name} · 尝试读取内部几何；若格式不支持，将使用同包
+            PDF/PLT 或下载原件核对。
           </DialogDescription>
         </DialogHeader>
 
@@ -62,9 +68,9 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
               {styleName !== styleCode ? ` · ${styleName}` : ''}；PRJ 文件：{asset.name}。
             </p>
             <p>
-              页面只能证明从文件中恢复出了坐标与线条，尚未证明它与当前款号、
-              ET 官方画面或同款 PDF/DXF 一致。请先核对文件关联和纸样内容，
-              不要据此制作或放码。
+              {hasLinkedPreviews
+                ? `已关联 ${linkedPreviews.length} 份同一下载包资料。当前新结构 PRJ 可能无法恢复几何，同包 A4 PDF 是首选参考；这些资料仍未与 ET 官方画面完成保真校准。`
+                : '网页不会猜测未识别格式的轮廓。请先核对文件关联和纸样内容，不要据此制作或放码。'}
             </p>
           </div>
           {asset.url && (
@@ -98,8 +104,22 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
                 )}
               </p>
               <p className="mt-2 text-xs leading-6 text-muted-foreground">
-                为避免把错误线条当成生产纸样，页面不会生成猜测结果。原件仍可下载。
+                为避免把错误线条当成生产纸样，页面不会生成猜测结果。
+                {hasLinkedPreviews
+                  ? '可直接打开下方同包 PDF，或下载 PRJ/PLT 原件继续核对。'
+                  : '原件仍可下载。'}
               </p>
+              {linkedPdfs.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {linkedPdfs.map((item) => (
+                    <Button key={item.id} size="sm" variant="outline" asChild>
+                      <a href={item.url || ''} target="_blank" rel="noreferrer">
+                        {item.name}
+                      </a>
+                    </Button>
+                  ))}
+                </div>
+              )}
             </div>
             {asset.url && (
               <Button variant="outline" asChild>

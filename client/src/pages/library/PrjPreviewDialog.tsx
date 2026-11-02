@@ -20,12 +20,16 @@ import { DxfViewer } from './DxfViewer';
 
 interface PrjPreviewDialogProps {
   styleId: string;
+  styleCode: string;
+  styleName: string;
   asset: GarmentAsset;
   onClose: () => void;
 }
 
 export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
   styleId,
+  styleCode,
+  styleName,
   asset,
   onClose,
 }) => {
@@ -40,11 +44,38 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
           <DialogTitle className="flex items-center gap-2">
             <ScanLine className="size-5 text-[#197e82]" />
             PRJ 参考预览
+            <span className="workspace-badge pending">未校准</span>
           </DialogTitle>
           <DialogDescription>
-            {asset.name} · 实验性读取轮廓坐标，生产制作请打开 ET 原件。
+            {asset.name} · 已读取文件内部坐标，尚未与 ET 官方显示完成校准。
           </DialogDescription>
         </DialogHeader>
+
+        <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-6 text-amber-900">
+          <div className="max-w-3xl">
+            <p className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="size-4" />
+              能打开不等于内容正确
+            </p>
+            <p className="mt-1">
+              当前档案：{styleCode}
+              {styleName !== styleCode ? ` · ${styleName}` : ''}；PRJ 文件：{asset.name}。
+            </p>
+            <p>
+              页面只能证明从文件中恢复出了坐标与线条，尚未证明它与当前款号、
+              ET 官方画面或同款 PDF/DXF 一致。请先核对文件关联和纸样内容，
+              不要据此制作或放码。
+            </p>
+          </div>
+          {asset.url && (
+            <Button size="sm" variant="outline" asChild>
+              <a href={asset.url} target="_blank" rel="noreferrer">
+                <Download />
+                下载原件
+              </a>
+            </Button>
+          )}
+        </div>
 
         {preview.isLoading && (
           <div className="archive-empty min-h-[420px]">
@@ -82,22 +113,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
         )}
 
         {preview.data && (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-6 text-amber-900">
-              <span>
-                当前版本已恢复轮廓和内部结构线；曲线细节、缝份、刀口和放码数据以 ET 为准。
-              </span>
-              {asset.url && (
-                <Button size="sm" variant="outline" asChild>
-                  <a href={asset.url} target="_blank" rel="noreferrer">
-                    <Download />
-                    下载原件
-                  </a>
-                </Button>
-              )}
-            </div>
-            <DxfViewer preview={preview.data} defaultAllLines />
-          </>
+          <DxfViewer preview={preview.data} defaultAllLines />
         )}
       </DialogContent>
     </Dialog>

@@ -4,7 +4,8 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { StyleDto } from './library.dto';
 import {
-  BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, Inject,
+  Injectable, Logger, NotFoundException, UnprocessableEntityException,
 } from '@nestjs/common';
 import { DRIZZLE_DATABASE, FileService, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
 import { and, asc, count, desc, eq, exists, ilike, ne, not, notExists, or, sql, sum, type SQL } from 'drizzle-orm';
@@ -28,6 +29,7 @@ import {
 } from '@shared/image-analysis';
 import { ImageAnalysisService } from './image-analysis.service';
 import { AssetUrlService } from './asset-url.service';
+import { parseEtPrjBytes } from './et-prj-parser';
 
 type StyleRow = typeof garmentStyle.$inferSelect;
 type AssetRow = typeof garmentAsset.$inferSelect;
@@ -372,6 +374,59 @@ export class LibraryService {
       .where(eq(garmentAsset.styleId, id))
       .orderBy(desc(garmentAsset.createdAt));
     return { style: await this.mapStyle(row, userId, assets), assets: await Promise.all(assets.map((a: AssetRow) => this.mapAsset(a))) };
+  }
+
+  async prjPreview(
+    userId: string,
+    styleId: string,
+    assetId: string,
+  ): Promise<DxfPreview> {
+    await this.styleById(styleId);
+    const [asset] = await this.db.select().from(garmentAsset).where(and(
+      eq(garmentAsset.id, assetId),
+      eq(garmentAsset.styleId, styleId),
+    )).limit(1);
+    if (!asset) throw new NotFoundException('PRJ 文件不存在');
+    if (asset.extension !== 'prj') {
+      throw new BadRequestException('只有 PRJ 文件可以使用此预览');
+    }
+
+    const cached = this.readPreview(asset.previewJson);
+    if (cached) return cached;
+    if (asset.storage !== 'app' || !asset.bucketId || !asset.filePath) {
+      throw new BadRequestException(
+        '当前 PRJ 不在妙搭应用存储中，请下载原件后使用 ET 查看',
+      );
+    }
+
+    try {
+      const { content } = await this.files
+        .from(asset.bucketId)
+        .download(asset.filePath);
+      const preview = parseEtPrjBytes(await content.arrayBuffer());
+      await this.db.update(garmentAsset).set({
+        previewJson: JSON.stringify(preview),
+        previewError: '',
+        updatedAt: new Date(),
+        updatedBy: userId,
+      }).where(eq(garmentAsset.id, asset.id));
+      return preview;
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : 'PRJ 预览解析失败';
+      this.logger.warn(
+        `PRJ 预览解析失败 style=${styleId} asset=${assetId}: ${message}`,
+      );
+      await this.db.update(garmentAsset).set({
+        previewError: message,
+        updatedAt: new Date(),
+        updatedBy: userId,
+      }).where(eq(garmentAsset.id, asset.id));
+      throw new UnprocessableEntityException(
+        `${message}；原件仍可下载`,
+      );
+    }
   }
 
   private clean(body: StyleInput): StyleInput {

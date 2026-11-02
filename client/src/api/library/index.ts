@@ -8,7 +8,7 @@ import type {
   LibrarySettings, CollectionInput, ActivityList, ActivityQuery, BatchInput,
   BatchResult, AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets,
   AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig,
-  LibraryList,
+  DxfPreview, LibraryList,
   ImageAnalysisInput, ImageAnalysisResponse, LibraryQuery, LibraryStats,
   StyleDetail, StyleInput,
 } from '@shared/api.interface';
@@ -57,6 +57,20 @@ export const useStyle = (id: string | undefined) => useQuery({
   retry: 1,
   queryKey: ['library', 'detail', id], enabled: !!id,
   queryFn: () => request<StyleDetail>('GET', `${root}/styles/${id}`),
+});
+export const usePrjPreview = (
+  styleId: string,
+  assetId: string,
+  enabled: boolean,
+) => useQuery({
+  retry: false,
+  queryKey: ['library', 'prj-preview', styleId, assetId],
+  enabled: enabled && !!styleId && !!assetId,
+  staleTime: Number.POSITIVE_INFINITY,
+  queryFn: () => request<DxfPreview>(
+    'GET',
+    `${root}/styles/${styleId}/assets/${assetId}/prj-preview`,
+  ),
 });
 
 export function useStyleMutations() {

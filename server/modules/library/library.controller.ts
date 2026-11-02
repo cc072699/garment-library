@@ -86,6 +86,15 @@ export class LibraryController {
     return this.library.detail(this.user(req), id);
   }
 
+  @Get('styles/:id/assets/:assetId/prj-preview')
+  prjPreview(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('assetId', ParseUUIDPipe) assetId: string,
+  ) {
+    return this.library.prjPreview(this.user(req), id, assetId);
+  }
+
   @Put('styles/:id')
   update(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body() body: StyleDto) {
     return this.library.update(this.user(req), id, body);

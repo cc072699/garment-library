@@ -7,14 +7,22 @@ import { Label } from '@client/src/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@client/src/components/ui/select';
 import { bounds } from './dxf';
 
-interface DxfViewerProps { preview: DxfPreview; compact?: boolean }
+interface DxfViewerProps {
+  preview: DxfPreview;
+  compact?: boolean;
+  defaultAllLines?: boolean;
+}
 const COLORS: Record<string, string> = { '1': '#197e82', '7': '#b47736', '8': '#9273ab', '85': '#89918c' };
 
-export const DxfViewer: React.FC<DxfViewerProps> = ({ preview, compact = false }) => {
+export const DxfViewer: React.FC<DxfViewerProps> = ({
+  preview,
+  compact = false,
+  defaultAllLines = false,
+}) => {
   const [selected, setSelected] = useState('all');
   const [zoom, setZoom] = useState(1);
   const [labels, setLabels] = useState(false);
-  const [allLines, setAllLines] = useState(false);
+  const [allLines, setAllLines] = useState(defaultAllLines);
   const [hidden, setHidden] = useState<string[]>([]);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [drag, setDrag] = useState<{ x: number; y: number; px: number; py: number } | null>(null);
@@ -54,7 +62,7 @@ export const DxfViewer: React.FC<DxfViewerProps> = ({ preview, compact = false }
         <span className="w-10 text-center text-xs tabular-nums">{Math.round(zoom*100)}%</span>
         <Button size="icon" variant="ghost" aria-label="放大纸样" onClick={() => setZoom((z: number) => Math.min(5, z+.25))}><Plus /></Button>
         <Button size="icon" variant="ghost" aria-label="适配画布" onClick={reset}><Maximize /></Button>
-        <Button size="icon" variant="ghost" aria-label="重置纸样显示" onClick={() => { reset(); setHidden([]); setSelected('all'); setAllLines(false); }}><RotateCcw /></Button>
+        <Button size="icon" variant="ghost" aria-label="重置纸样显示" onClick={() => { reset(); setHidden([]); setSelected('all'); setAllLines(defaultAllLines); }}><RotateCcw /></Button>
       </div></div>}
     <div className={compact ? 'h-60 overflow-hidden' : 'h-[420px] cursor-grab overflow-hidden active:cursor-grabbing'}
       onPointerDown={compact ? undefined : (e: React.PointerEvent<HTMLDivElement>) => { e.currentTarget.setPointerCapture(e.pointerId); setDrag({ x: e.clientX, y: e.clientY, px: pan.x, py: pan.y }); }}

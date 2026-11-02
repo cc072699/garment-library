@@ -5,7 +5,7 @@ import ts from 'typescript';
 const source=await readFile(new URL('../shared/library-domain.ts',import.meta.url),'utf8');
 const output=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {
- assetFlags,completenessLabel,csvCell,inferAssetKind,inSystemCollection,
+ assetFlags,completenessLabel,csvCell,inferAssetKind,inSystemCollection,isMockRecord,
  missingKinds,styleUsageLabel,
 }=await import('data:text/javascript;base64,'+Buffer.from(output).toString('base64'));
 
@@ -28,6 +28,12 @@ test('built-in collections partition styles without losing an unknown ERP catego
  }
  assert.equal(inSystemCollection('背心','tops'),true);
  assert.equal(inSystemCollection('客户特殊品类','other'),true);
+});
+test('mock records are recognizable by code, tag or explicit marker',()=>{
+ assert.equal(isMockRecord({code:'MOCK-M-001'}),true);
+ assert.equal(isMockRecord({code:'HL-001',tags:'男装,MOCK,衬衫'}),true);
+ assert.equal(isMockRecord({code:'HL-002',notes:'[MOCK] 非生产数据'}),true);
+ assert.equal(isMockRecord({code:'HL-SAMPLE-123',name:'123背心',tags:'真实样例'}),false);
 });
 test('CSV export escapes formulas, quotation marks and embedded line breaks',()=>{
  assert.equal(csvCell('=1+1'),'"\'=1+1"');

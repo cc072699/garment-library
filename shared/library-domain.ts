@@ -30,6 +30,17 @@ export function inferAssetKind(
   if (['dst', 'pes'].includes(extension)) return 'embroidery';
   return 'other';
 }
+export interface MockMarkedRecord {
+  code?: string;
+  name?: string;
+  tags?: string;
+  notes?: string;
+  brand?: string;
+}
+export function isMockRecord(value: MockMarkedRecord): boolean {
+  const text = [value.code, value.name, value.tags, value.notes, value.brand].filter(Boolean).join(' ');
+  return /\[MOCK\]/iu.test(text) || /(?:^|[\s,，;；|_-])MOCK(?:$|[\s,，;；|_-])/iu.test(text);
+}
 export function styleUsageLabel(status: StyleStatus): string {
   return status === 'archived' ? '已归档' : '使用中';
 }

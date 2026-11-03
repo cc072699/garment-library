@@ -92,7 +92,7 @@ const ManagementPage: React.FC = () => {
           <FolderCog className="mb-4 size-5 text-primary" />
           <h2 className="text-sm font-semibold">资料集</h2>
           <p className="mt-2 min-h-12 text-xs leading-6 text-muted-foreground">
-            按品类、品牌、季节或适用分类自动归集款式，不复制原始文件。
+            按数据性质、批次、品类等条件自动归集款式，不复制原始文件。
           </p>
           <Button
             className="mt-3"

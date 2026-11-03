@@ -2,13 +2,15 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, ValidateNested, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
 } from 'class-validator';
-import { ASSET_KINDS, STORAGE_KINDS, STYLE_STATUSES, REQUIRED_KINDS } from '@shared/api.interface';
+import { ASSET_KINDS, STORAGE_KINDS, STYLE_STATUSES, REQUIRED_KINDS, DATA_KINDS } from '@shared/api.interface';
 import type {
   AiReviewInput, AssetBatchInput, AssetInput, CoverInput, DxfPreview,
   ImageAnalysis, LibraryQuery, StyleInput,
 } from '@shared/api.interface';
 
 export class StyleDto implements StyleInput {
+  @IsOptional() @IsIn(DATA_KINDS) dataKind?: 'business' | 'mock' | 'public_sample' | 'unclassified';
+  @IsOptional() @IsString() @MaxLength(120) importBatch?: string;
   @IsString() @IsNotEmpty() @MaxLength(120) code!: string;
   @IsString() @IsNotEmpty() @MaxLength(200) name!: string;
   @IsString() @MaxLength(100) category!: string;
@@ -42,6 +44,8 @@ export class ErpImportDto {
   @IsBoolean() updateExisting!: boolean;
 }
 export class ListDto implements LibraryQuery {
+  @IsOptional() @IsIn(DATA_KINDS) dataKind?: 'business' | 'mock' | 'public_sample' | 'unclassified';
+  @IsOptional() @IsString() @MaxLength(120) importBatch?: string;
   @IsOptional() @IsIn(['styles','patterns','documents']) section?: 'styles' | 'patterns' | 'documents';
   @IsOptional() @IsIn(['all','incomplete','complete','archived']) state?: 'all' | 'incomplete' | 'complete' | 'archived';
   @IsOptional() @IsIn(['exact','ranked']) matchMode?: 'exact' | 'ranked';
@@ -111,6 +115,8 @@ export class SettingsDto {
   requiredKinds!: string[];
 }
 export class CollectionDto {
+  @IsOptional() @IsIn(['', ...DATA_KINDS]) dataKind?: '' | 'business' | 'mock' | 'public_sample' | 'unclassified';
+  @IsOptional() @IsString() @MaxLength(120) importBatch?: string;
   @IsString() @IsNotEmpty() @MaxLength(120) name!: string;
   @IsString() @MaxLength(100) category!: string;
   @IsString() @MaxLength(120) brand!: string;

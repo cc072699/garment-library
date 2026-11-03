@@ -31,6 +31,7 @@ export function inferAssetKind(
   return 'other';
 }
 export interface MockMarkedRecord {
+  dataKind?: string | null;
   code?: string;
   name?: string;
   tags?: string;
@@ -38,8 +39,24 @@ export interface MockMarkedRecord {
   brand?: string;
 }
 export function isMockRecord(value: MockMarkedRecord): boolean {
+  if (value.dataKind) return value.dataKind === 'mock';
   const text = [value.code, value.name, value.tags, value.notes, value.brand].filter(Boolean).join(' ');
   return /\[MOCK\]/iu.test(text) || /(?:^|[\s,，;；|_-])MOCK(?:$|[\s,，;；|_-])/iu.test(text);
+}
+export const COLLECTION_FILTER_KEYS = [
+  'category', 'brand', 'season', 'gender', 'dataKind', 'importBatch',
+] as const;
+export type CollectionFilterKey = (typeof COLLECTION_FILTER_KEYS)[number];
+export type CollectionFilters = Partial<Record<CollectionFilterKey, string | null>>;
+export function collectionFilterEntries(filters: CollectionFilters): [CollectionFilterKey, string][] {
+  return COLLECTION_FILTER_KEYS.flatMap((key) => {
+    const value = filters[key]?.trim();
+    return value ? [[key, value] as [CollectionFilterKey, string]] : [];
+  });
+}
+export function matchesCollection(style: CollectionFilters, filters: CollectionFilters): boolean {
+  return collectionFilterEntries(filters).every(([key, value]) =>
+    (key === 'dataKind' ? style[key] || 'unclassified' : style[key]) === value);
 }
 export function styleUsageLabel(status: StyleStatus): string {
   return status === 'archived' ? '已归档' : '使用中';

@@ -251,7 +251,7 @@ const ImageSearch: React.FC = () => {
             </Button>
           </div>
           <p className="text-[10px] leading-5 text-muted-foreground">
-            标签精确重合优先；同品类、相近品类和描述相关作为补充召回，结果按综合匹配度排序。
+            标签精确重合优先；同品类、相近品类和描述相关作为补充召回，结果按规则相关分排序。
           </p>
         </div>
 
@@ -276,7 +276,7 @@ const ImageSearch: React.FC = () => {
         <h2 className="text-sm font-semibold">
           候选款式 <span className="ml-2 text-xs font-normal text-muted-foreground">{results.data?.total ?? '—'} 款</span>
         </h2>
-        <p className="text-[10px] text-muted-foreground">按综合匹配度排序；卡片会说明品类、标签或描述命中的原因。</p>
+        <p className="text-[10px] text-muted-foreground">相关分用于候选排序；卡片说明品类、标签或描述的命中原因。</p>
       </div>
       {results.isFetching
         ? <div className="p-12 text-center text-sm text-muted-foreground">

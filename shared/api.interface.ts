@@ -31,7 +31,15 @@ export interface DxfBlock { name: string; paths: DxfPath[]; labels: DxfLabel[] }
 export interface DxfPreview {
   version: string; encoding: string; blocks: DxfBlock[]; layers: string[]; warnings: string[];
 }
+export const DATA_KINDS = ['business', 'mock', 'public_sample', 'unclassified'] as const;
+export type DataKind = (typeof DATA_KINDS)[number];
+export const DATA_KIND_LABELS: Record<DataKind, string> = {
+  business: '业务资料', mock: 'MOCK 演示', public_sample: '公开样例', unclassified: '待分类',
+};
+export const isDataKind = (value: string): value is DataKind =>
+  (DATA_KINDS as readonly string[]).includes(value);
 export interface StyleInput {
+  dataKind?: DataKind; importBatch?: string;
   code: string; name: string; category: string; gender: string;
   season: string; sizes: string; material: string; color: string;
   tags: string; notes: string; status: StyleStatus;
@@ -60,6 +68,7 @@ export interface GarmentAsset extends AssetInput {
 }
 export interface StyleDetail { style: GarmentStyle; assets: GarmentAsset[] }
 export interface LibraryQuery {
+  dataKind?: DataKind; importBatch?: string;
   q?: string; category?: string; gender?: string; status?: string;
   brand?: string; season?: string; baseSize?: string; completeness?: string; tags?: string;
   hasImage?: string; page?: number; pageSize?: number;
@@ -69,7 +78,7 @@ export interface LibraryQuery {
   matchMode?: 'exact' | 'ranked';
   collection?: string;
 }
-export interface LibraryFacets { categories: string[]; brands: string[]; seasons: string[]; baseSizes: string[]; tags: string[] }
+export interface LibraryFacets { categories: string[]; brands: string[]; seasons: string[]; baseSizes: string[]; tags: string[]; importBatches: string[] }
 export interface AssetEditInput { name: string; kind: AssetKind; version: string; notes: string }
 export interface AssetDeleteResult {
   success: boolean;
@@ -113,7 +122,7 @@ export const REQUIRED_KINDS = ['garment','pattern','size_sheet','craft'] as cons
 export type RequiredKind = (typeof REQUIRED_KINDS)[number];
 export const REQUIRED_LABELS: Record<RequiredKind,string> = { garment:'款式图片', pattern:'版型原件', size_sheet:'尺寸表', craft:'工艺资料' };
 export interface LibrarySettings { name: string; description: string; requiredKinds: RequiredKind[] }
-export interface CollectionInput { name: string; category: string; brand: string; season: string; gender: string }
+export interface CollectionInput { name: string; category: string; brand: string; season: string; gender: string; dataKind?: DataKind | ''; importBatch?: string }
 export interface LibraryCollection extends CollectionInput { id: string; system: boolean; count: number; coverUrl: string | null }
 export interface WorkspaceOverview {
   settings: LibrarySettings;

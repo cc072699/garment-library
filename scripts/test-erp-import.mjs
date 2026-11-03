@@ -4,7 +4,10 @@ import test from 'node:test';
 import ts from 'typescript';
 
 const source = await readFile(new URL('../shared/erp-import.ts', import.meta.url), 'utf8');
-const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+const apiSource = await readFile(new URL('../shared/api.interface.ts', import.meta.url), 'utf8');
+const apiJs = ts.transpileModule(apiSource, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
+const apiUrl = 'data:text/javascript;base64,' + Buffer.from(apiJs).toString('base64');
+const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText.replaceAll("'./api.interface'", JSON.stringify(apiUrl));
 const { parseCsv, parseErpCsv } = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
 
 test('ERP CSV supports BOM, quoted commas, escaped quotes and multiline notes', () => {
@@ -29,4 +32,11 @@ test('malformed CSV, missing keys and oversized batches are rejected', () => {
   assert.throws(() => parseErpCsv('品牌\nA'), /表头/u);
   assert.throws(() => parseErpCsv('型号,名称\nB1'), /列数/u);
   assert.throws(() => parseErpCsv('型号\n' + Array.from({length:101}, (_,i) => 'B'+i).join('\n')), /100/u);
+});
+test('exported provenance survives reimport and invalid kinds cannot become business records', () => {
+  const [row] = parseErpCsv('款号,数据性质,导入批次\nB1,公开样例,public-et');
+  assert.equal(row.values.dataKind, 'public_sample');
+  assert.equal(row.values.importBatch, 'public-et');
+  assert.equal(parseErpCsv('款号,数据性质\nB2,mock')[0].values.dataKind, 'mock');
+  assert.throws(() => parseErpCsv('款号,数据性质\nB3,未知'), /数据性质无效/u);
 });

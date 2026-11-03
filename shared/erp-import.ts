@@ -1,10 +1,12 @@
 import type { ErpImportRow, StyleInput } from './api.interface';
+import { DATA_KINDS, DATA_KIND_LABELS } from './api.interface';
 
 export const IMPORT_COLUMNS = {
   '款号': 'code', '型号': 'code', 'ERP款号': 'code', '款名': 'name', '名称': 'name',
   '品牌': 'brand', '品类': 'category', '服装类型': 'garmentType', '基码': 'baseSize',
   '廓形': 'silhouette', '季节': 'season', '面料': 'material', '颜色': 'color',
   '尺码': 'sizes', '尺码范围': 'sizes', '备注': 'notes', '标签': 'tags',
+  '数据性质': 'dataKind', '导入批次': 'importBatch',
 } as const satisfies Record<string, Exclude<keyof StyleInput, 'status'>>;
 
 export function parseCsv(text: string): string[][] {
@@ -47,7 +49,12 @@ export function parseErpCsv(text: string): ErpImportRow[] {
     seen.add(code);
     const values: ErpImportRow['values'] = { erpSource: 'ERP 导入' };
     keys.forEach((key, i) => {
-      if (key && key !== 'code' && cells[i]) Reflect.set(values, key, cells[i]);
+      if (!key || key === 'code' || !cells[i]) return;
+      if (key === 'dataKind') {
+        const kind = DATA_KINDS.find((value) => value === cells[i] || DATA_KIND_LABELS[value] === cells[i]);
+        if (!kind) throw new Error(`第 ${index + 2} 行数据性质无效`);
+        values.dataKind = kind;
+      } else Reflect.set(values, key, cells[i]);
     });
     return { code, values };
   });

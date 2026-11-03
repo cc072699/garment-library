@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { CATEGORIES, GENDERS, STYLE_STATUSES } from '@shared/api.interface';
+import { CATEGORIES, GENDERS, STYLE_STATUSES, DATA_KINDS, DATA_KIND_LABELS } from '@shared/api.interface';
 import type { GarmentStyle, StyleInput } from '@shared/api.interface';
 import { useStyleMutations } from '@client/src/api/library';
 import { getApiErrorMessage } from '@client/src/lib/api-error';
@@ -16,6 +16,7 @@ import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@client/src/components/ui/select';
 
 const schema = z.object({
+  dataKind: z.enum(DATA_KINDS), importBatch: z.string().trim().max(120),
   code: z.string().trim().min(1, '请填写款号').max(120),
   name: z.string().trim().max(200),
   brand: z.string().max(120), garmentType: z.string().max(120), baseSize: z.string().max(40), silhouette: z.string().max(120), erpSource: z.string().max(120),
@@ -29,6 +30,7 @@ interface StyleFormProps { style?: GarmentStyle; open: boolean; onOpenChange: (v
 export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange, onSaved }) => {
   const mutations = useStyleMutations();
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: {
+    dataKind: style?.dataKind || (style ? 'unclassified' : 'business'), importBatch: style?.importBatch || '',
     brand: style?.brand || '', garmentType: style?.garmentType || '', baseSize: style?.baseSize || '', silhouette: style?.silhouette || '', erpSource: style?.erpSource || '',
     code: style?.code || '', name: style?.name || '', category: style?.category || '其他',
     gender: style?.gender || '未分类', season: style?.season || '', sizes: style?.sizes || '',
@@ -38,6 +40,7 @@ export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange,
   const busy = mutations.create.isPending || mutations.update.isPending;
   const submit = form.handleSubmit(async (data: Values) => {
     const body: StyleInput = {
+      dataKind: data.dataKind, importBatch: data.importBatch,
       brand: data.brand, garmentType: data.garmentType, baseSize: data.baseSize, silhouette: data.silhouette, erpSource: data.erpSource,
       code: data.code, name: data.name || data.code, category: data.category, gender: data.gender,
       season: data.season, sizes: data.sizes, material: data.material, color: data.color,
@@ -78,6 +81,7 @@ export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange,
         <details className="rounded-md border px-4 py-3"><summary className="cursor-pointer text-xs text-muted-foreground">更多信息</summary><div className="mt-4 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">{textFields.filter((item) => !['code','name','brand','season','baseSize'].includes(item.name)).map((item) => <FormField key={item.name} control={form.control} name={item.name} render={({field}) => <FormItem><FormLabel>{item.label}</FormLabel><FormControl><Input {...field} placeholder={item.placeholder} /></FormControl><FormMessage /></FormItem>} />)}
           <FormField control={form.control} name="gender" render={({field}) => <FormItem><FormLabel>适用分类</FormLabel><Select value={field.value} onValueChange={field.onChange}><FormControl><SelectTrigger className="w-full"><SelectValue /></SelectTrigger></FormControl><SelectContent>{GENDERS.map((v) => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select></FormItem>} /></div>
+        <div className="grid gap-4 sm:grid-cols-2"><FormField control={form.control} name="dataKind" render={({field})=><FormItem><FormLabel>数据性质</FormLabel><Select value={field.value} onValueChange={field.onChange}><FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl><SelectContent>{DATA_KINDS.map((value)=><SelectItem key={value} value={value}>{DATA_KIND_LABELS[value]}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} /><FormField control={form.control} name="importBatch" render={({field})=><FormItem><FormLabel>导入批次</FormLabel><FormControl><Input {...field} placeholder="可留空，用于集中管理同批资料" /></FormControl><FormMessage /></FormItem>} /></div>
         <FormField control={form.control} name="tags" render={({ field }) => <FormItem><FormLabel>款式细节标签</FormLabel>
           <FormControl><Input {...field} placeholder="例如 无袖，V领，短款，双排扣" /></FormControl><FormMessage /></FormItem>} />
         <FormField control={form.control} name="notes" render={({ field }) => <FormItem><FormLabel>备注 / 工艺说明</FormLabel>

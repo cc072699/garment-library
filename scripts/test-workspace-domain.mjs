@@ -6,7 +6,7 @@ const source=await readFile(new URL('../shared/library-domain.ts',import.meta.ur
 const output=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {
  assetFlags,completenessLabel,csvCell,inferAssetKind,inSystemCollection,isMockRecord,
- missingKinds,styleUsageLabel,
+ missingKinds,styleUsageLabel,collectionFilterEntries,matchesCollection,
 }=await import('data:text/javascript;base64,'+Buffer.from(output).toString('base64'));
 
 test('completeness follows the configured documents and never requires a generated pattern image',()=>{
@@ -54,4 +54,21 @@ test('usage status and completeness remain separate concepts',()=>{
  assert.equal(styleUsageLabel('archived'),'已归档');
  assert.equal(completenessLabel(0),'资料齐套');
  assert.equal(completenessLabel(3),'缺 3 项');
+});
+
+test('collection rules combine provenance, batch and business fields without matching display names',()=>{
+ const style={dataKind:'public_sample',importBatch:'public-et',category:'连衣裙',gender:'女装'};
+ assert.equal(matchesCollection(style,{dataKind:'public_sample'}),true);
+ assert.equal(matchesCollection(style,{dataKind:'mock'}),false);
+ assert.equal(matchesCollection(style,{dataKind:'public_sample',importBatch:'other'}),false);
+ assert.equal(matchesCollection(style,{importBatch:'public-et',category:'连衣裙'}),true);
+ assert.equal(matchesCollection(style,{importBatch:'public-et',category:'背心'}),false);
+ assert.equal(matchesCollection({dataKind:null},{dataKind:'unclassified'}),true);
+ assert.deepEqual(collectionFilterEntries({category:'',brand:' ',dataKind:'mock'}),[['dataKind','mock']]);
+});
+
+test('explicit provenance overrides legacy MOCK words in names or tags',()=>{
+ assert.equal(isMockRecord({dataKind:'mock',code:'B0294'}),true);
+ assert.equal(isMockRecord({dataKind:'business',notes:'参考了 MOCK 演示流程'}),false);
+ assert.equal(isMockRecord({dataKind:'public_sample',tags:'MOCK'}),false);
 });

@@ -52,8 +52,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
             <span className="workspace-badge pending">未校准</span>
           </DialogTitle>
           <DialogDescription>
-            {asset.name} · 尝试读取内部几何；若格式不支持，将使用同包
-            PDF/PLT 或下载原件核对。
+            {asset.name} · 参考轮廓未经专业校准，请结合关联预览核对。
           </DialogDescription>
         </DialogHeader>
 
@@ -61,7 +60,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
           <div className="max-w-3xl">
             <p className="flex items-center gap-2 font-semibold">
               <AlertTriangle className="size-4" />
-              能打开不等于内容正确
+              纸样待核对
             </p>
             <p className="mt-1">
               当前档案：{styleCode}
@@ -69,7 +68,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
             </p>
             <p>
               {hasLinkedPreviews
-                ? `已关联 ${linkedPreviews.length} 份同一下载包资料。当前新结构 PRJ 可能无法恢复几何，同包 A4 PDF 是首选参考；这些资料仍未与 ET 官方画面完成保真校准。`
+                ? `已关联 ${linkedPreviews.length} 份参考预览。关联关系不代表纸样已经校准。`
                 : '网页不会猜测未识别格式的轮廓。请先核对文件关联和纸样内容，不要据此制作或放码。'}
             </p>
           </div>
@@ -95,7 +94,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
             <div>
               <p className="flex items-center gap-2 text-sm font-semibold">
                 <AlertTriangle className="size-4 text-amber-600" />
-                当前文件无法安全预览
+                此文件暂不支持轮廓预览
               </p>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
                 {asset.previewError || getApiErrorMessage(
@@ -106,7 +105,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
               <p className="mt-2 text-xs leading-6 text-muted-foreground">
                 为避免把错误线条当成生产纸样，页面不会生成猜测结果。
                 {hasLinkedPreviews
-                  ? '可直接打开下方同包 PDF，或下载 PRJ/PLT 原件继续核对。'
+                  ? '可打开下方关联 PDF 或下载原件核对。'
                   : '原件仍可下载。'}
               </p>
               {linkedPdfs.length > 0 && (
@@ -121,14 +120,7 @@ export const PrjPreviewDialog: React.FC<PrjPreviewDialogProps> = ({
                 </div>
               )}
             </div>
-            {asset.url && (
-              <Button variant="outline" asChild>
-                <a href={asset.url} target="_blank" rel="noreferrer">
-                  <Download />
-                  下载原件
-                </a>
-              </Button>
-            )}
+
           </div>
         )}
 

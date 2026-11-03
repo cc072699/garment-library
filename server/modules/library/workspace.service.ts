@@ -2,9 +2,9 @@ import { BadRequestException, Inject, Injectable, Logger, NotFoundException } fr
 import { DRIZZLE_DATABASE, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { garmentActivity, garmentAsset, garmentCollection, garmentLibrarySettings, garmentStyle } from '@server/database/schema';
-import { REQUIRED_KINDS } from '@shared/api.interface';
+import { REQUIRED_KINDS, isDataKind } from '@shared/api.interface';
 import type { ActivityList, ActivityQuery, CollectionInput, LibraryCollection, LibrarySettings, RequiredKind, WorkspaceOverview } from '@shared/api.interface';
-import { IMAGE_EXTENSIONS, PHOTO_KINDS, inSystemCollection, missingKinds } from '@shared/library-domain';
+import { IMAGE_EXTENSIONS, PHOTO_KINDS, inSystemCollection, missingKinds, matchesCollection } from '@shared/library-domain';
 import { AssetUrlService } from './asset-url.service';
 
 @Injectable()
@@ -40,7 +40,7 @@ export class WorkspaceService {
   async saveCollection(userId:string,id:string|undefined,input:CollectionInput):Promise<{id:string}>{
     if(!input.name.trim())throw new BadRequestException('请填写资料集名称');
     if(id)await this.collection(userId,id);
-    const data={name:input.name.trim(),category:input.category.trim(),brand:input.brand.trim(),season:input.season.trim(),gender:input.gender.trim(),updatedBy:userId,updatedAt:new Date()};
+    const data={name:input.name.trim(),category:input.category.trim(),brand:input.brand.trim(),season:input.season.trim(),gender:input.gender.trim(),dataKind:input.dataKind||null,importBatch:input.importBatch?.trim()||null,updatedBy:userId,updatedAt:new Date()};
     const rows=id?await this.db.update(garmentCollection).set(data).where(eq(garmentCollection.id,id)).returning({id:garmentCollection.id}):await this.db.insert(garmentCollection).values({...data,createdBy:userId}).returning({id:garmentCollection.id});
     await this.record(userId,null,'collection',`${id?'更新':'新建'}资料集：${data.name}`);return rows[0];
   }
@@ -59,7 +59,7 @@ export class WorkspaceService {
   async overview(userId:string):Promise<WorkspaceOverview>{
     const [settings,styles,assets,collections]=await Promise.all([
       this.settings(userId),
-      this.db.select({id:garmentStyle.id,category:garmentStyle.category,brand:garmentStyle.brand,season:garmentStyle.season,gender:garmentStyle.gender,status:garmentStyle.status,coverAssetId:garmentStyle.coverAssetId,updatedAt:garmentStyle.updatedAt}).from(garmentStyle).orderBy(desc(garmentStyle.updatedAt)),
+      this.db.select({id:garmentStyle.id,category:garmentStyle.category,brand:garmentStyle.brand,season:garmentStyle.season,gender:garmentStyle.gender,dataKind:garmentStyle.dataKind,importBatch:garmentStyle.importBatch,status:garmentStyle.status,coverAssetId:garmentStyle.coverAssetId,updatedAt:garmentStyle.updatedAt}).from(garmentStyle).orderBy(desc(garmentStyle.updatedAt)),
       this.db.select({id:garmentAsset.id,styleId:garmentAsset.styleId,kind:garmentAsset.kind,extension:garmentAsset.extension,storage:garmentAsset.storage,filePath:garmentAsset.filePath,bucketId:garmentAsset.bucketId}).from(garmentAsset).orderBy(desc(garmentAsset.createdAt)),
       this.db.select().from(garmentCollection).orderBy(desc(garmentCollection.createdAt)),
     ]);
@@ -70,17 +70,17 @@ export class WorkspaceService {
     const ids=new Set(active.map((s)=>s.id));
     const visibleAssets=assets.filter((a)=>ids.has(a.styleId));
     const definitions=[...[
-      {id:'tops',name:'上衣资料',category:'',brand:'',season:'',gender:'',system:true},
-      {id:'bottoms',name:'裤裙资料',category:'',brand:'',season:'',gender:'',system:true},
-      {id:'other',name:'其他资料',category:'',brand:'',season:'',gender:'',system:true},
-    ],...collections.map((c)=>({id:c.id,name:c.name,category:c.category,brand:c.brand,season:c.season,gender:c.gender,system:false}))];
+      {id:'tops',name:'上衣资料',category:'',brand:'',season:'',gender:'',dataKind:'',importBatch:'',system:true},
+      {id:'bottoms',name:'裤裙资料',category:'',brand:'',season:'',gender:'',dataKind:'',importBatch:'',system:true},
+      {id:'other',name:'其他资料',category:'',brand:'',season:'',gender:'',dataKind:'',importBatch:'',system:true},
+    ],...collections.map((c)=>({id:c.id,name:c.name,category:c.category,brand:c.brand,season:c.season,gender:c.gender,dataKind:c.dataKind,importBatch:c.importBatch,system:false}))];
     const results:LibraryCollection[]=await Promise.all(definitions.map(async(c)=>{
-      const matches=active.filter((s)=>c.system?inSystemCollection(s.category,c.id):(!c.category||s.category===c.category)&&(!c.brand||s.brand===c.brand)&&(!c.season||s.season===c.season)&&(!c.gender||s.gender===c.gender));
+      const matches=active.filter((s)=>c.system?inSystemCollection(s.category,c.id):matchesCollection(s,c));
       const matchedIds=new Set(matches.map((s)=>s.id));
       const cover=visibleAssets.find((a)=>matchedIds.has(a.styleId)&&a.storage==='app'&&IMAGE_EXTENSIONS.includes(a.extension)&&PHOTO_KINDS.includes(a.kind));
       let coverUrl:string|null=null;
       if(cover){try{coverUrl=await this.assetUrls.resolve(cover.bucketId,cover.filePath,3600);}catch(e){this.logger.warn(`资料集封面暂不可用：${String(e)}`);}}
-      return {...c,count:matches.length,coverUrl};
+      return {...c,dataKind:isDataKind(c.dataKind || '') ? c.dataKind as LibraryCollection['dataKind'] : '',importBatch:c.importBatch||'',count:matches.length,coverUrl};
     }));
     return {settings,totals:{styles:active.length,images:visibleAssets.filter((a)=>IMAGE_EXTENSIONS.includes(a.extension)).length,prj:visibleAssets.filter((a)=>a.extension==='prj').length,complete,incomplete:active.length-complete,archived:styles.length-active.length},collections:[...results.filter((c)=>!c.system),...results.filter((c)=>c.system)],updatedAt:styles[0]?.updatedAt.toISOString()||null};
   }

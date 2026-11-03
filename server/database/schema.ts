@@ -178,6 +178,8 @@ export const garmentCollection = pgTable("garment_collection", {
   brand: varchar("brand", { length: 120 }).notNull(),
   season: varchar("season", { length: 100 }).notNull(),
   gender: varchar("gender", { length: 100 }).notNull(),
+  dataKind: varchar("data_kind", { length: 30 }),
+  importBatch: varchar("import_batch", { length: 120 }),
   // System field: Creation time (auto-filled, do not modify)
   createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
   // System field: Creator (auto-filled, do not modify)
@@ -280,6 +282,8 @@ export const garmentStyle = pgTable("garment_style", {
   aiDescription: text("ai_description").notNull(),
   aiIndexStatus: varchar("ai_index_status", { length: 30 }).notNull().default('pending'),
   aiIndexedAt: customTimestamptz("ai_indexed_at", { precision: 6 }),
+  dataKind: varchar("data_kind", { length: 30 }),
+  importBatch: varchar("import_batch", { length: 120 }),
   // System field: Creation time (auto-filled, do not modify)
   createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
   // System field: Creator (auto-filled, do not modify)
@@ -295,6 +299,7 @@ export const garmentStyle = pgTable("garment_style", {
   index("idx_garment_style_category").on(table.category),
   index("idx_garment_style_updated").on(table.updatedAt),
   index("idx_garment_style_ai_status").on(table.aiIndexStatus),
+  index("idx_garment_style_provenance").on(table.dataKind, table.importBatch),
 ]);
 
 // table aliases

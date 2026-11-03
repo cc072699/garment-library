@@ -1,5 +1,5 @@
 import { WorkspaceService } from './workspace.service';
-import { TOP_CATEGORIES, BOTTOM_CATEGORIES, assetFlags, missingKinds } from '@shared/library-domain';
+import { TOP_CATEGORIES, BOTTOM_CATEGORIES, assetFlags, missingKinds, collectionFilterEntries } from '@shared/library-domain';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { StyleDto } from './library.dto';
@@ -12,7 +12,7 @@ import { and, asc, count, desc, eq, exists, ilike, ne, not, notExists, or, sql, 
 import { garmentAsset, garmentStyle } from '@server/database/schema';
 import {
   REQUIRED_LABELS, isAiIndexStatus, isAssetKind, isStorageKind,
-  isStyleStatus,
+  isStyleStatus, isDataKind,
 } from '@shared/api.interface';
 import type {
   RequiredKind, AiIndexStatus, AiReviewInput, AssetBatchInput,
@@ -134,6 +134,8 @@ export class LibraryService {
     });
     return {
       isComplete:!missing.length, assetFlags:assetFlags(assets), patternVersion:pattern?.version || '', patternExtension:pattern?.extension || '',
+      dataKind: isDataKind(row.dataKind || '') ? row.dataKind as GarmentStyle['dataKind'] : 'unclassified',
+      importBatch: row.importBatch || '',
       id: row.id, code: row.code, name: row.name, category: row.category, gender: row.gender,
       season: row.season, sizes: row.sizes, material: row.material, color: row.color,
       tags: row.tags, notes: row.notes, status: isStyleStatus(row.status) ? row.status : 'draft',
@@ -159,6 +161,8 @@ export class LibraryService {
 
   async list(userId: string, query: LibraryQuery): Promise<LibraryList> {
     const conditions: SQL[] = [];
+    if (query.dataKind) conditions.push(eq(sql`coalesce(${garmentStyle.dataKind}, 'unclassified')`, query.dataKind));
+    if (query.importBatch) conditions.push(eq(garmentStyle.importBatch, query.importBatch));
     if (query.gender) conditions.push(eq(garmentStyle.gender, query.gender));
     if(query.state==='archived')conditions.push(eq(garmentStyle.status,'archived'));
     else if (query.status) conditions.push(eq(garmentStyle.status, query.status));
@@ -271,7 +275,11 @@ export class LibraryService {
         conditions.push(query.collection==='tops'?top:query.collection==='bottoms'?bottom:not(or(top,bottom)!));
       }else{
         const collection=await this.workspace.collection(userId,query.collection);
-        for(const key of ['category','brand','season','gender'] as const){if(collection[key])conditions.push(eq(garmentStyle[key],collection[key]));}
+        for (const [key, value] of collectionFilterEntries(collection)) {
+          conditions.push(key === 'dataKind'
+            ? eq(sql`coalesce(${garmentStyle.dataKind}, 'unclassified')`, value)
+            : eq(garmentStyle[key], value));
+        }
       }
     }
     const page: number = query.page || 1;
@@ -435,6 +443,7 @@ export class LibraryService {
     if (!code || !name) throw new BadRequestException('款号和款式名称不能为空');
     return {
       ...body, code: code.toUpperCase(), name,
+      ...(body.importBatch !== undefined ? {importBatch: body.importBatch?.trim() || ''} : {}),
       category: body.category.trim() || '其他',
       gender: body.gender.trim() || '未分类',
       tags: mergeTags(body.tags),
@@ -485,6 +494,7 @@ export class LibraryService {
     const [row] = await this.db.insert(garmentStyle)
       .values({
         ...input,
+        dataKind: input.dataKind || 'business',
         aiTags: '',
         aiDescription: '',
         aiIndexStatus: 'pending',
@@ -687,6 +697,7 @@ export class LibraryService {
       baseSize: garmentStyle.baseSize,
       tags: garmentStyle.tags,
       aiTags: garmentStyle.aiTags,
+      importBatch: garmentStyle.importBatch,
     }).from(garmentStyle);
     const unique = (values: (string | null)[]): string[] => [...new Set(values.filter((v): v is string => !!v))].sort();
     const tags: string[] = unique(rows.flatMap((row) =>
@@ -697,6 +708,7 @@ export class LibraryService {
       brands: unique(rows.map((r) => r.brand)),
       seasons: unique(rows.map((r) => r.season)),
       baseSizes: unique(rows.map((r) => r.baseSize)),
+      importBatches: unique(rows.map((r) => r.importBatch)),
       tags,
     };
   }
@@ -878,7 +890,7 @@ export class LibraryService {
       try {
         const [existing] = await this.db.select().from(garmentStyle).where(eq(garmentStyle.code, code)).limit(1);
         if (existing && !body.updateExisting) { result.skipped++; continue; }
-        const defaults: StyleInput = { code, name: code, category: '其他', gender: '未分类', season: '', sizes: '', material: '', color: '', tags: '', notes: '', status: 'draft', brand: '', garmentType: '', baseSize: '', silhouette: '', erpSource: 'ERP 导入' };
+        const defaults: StyleInput = { code, name: code, category: '其他', gender: '未分类', season: '', sizes: '', material: '', color: '', tags: '', notes: '', status: 'draft', brand: '', garmentType: '', baseSize: '', silhouette: '', erpSource: 'ERP 导入', dataKind: 'business', importBatch: '' };
         const previous = existing ? { ...defaults, ...existing, brand: existing.brand || '', garmentType: existing.garmentType || '', baseSize: existing.baseSize || '', silhouette: existing.silhouette || '', erpSource: existing.erpSource || '' } : defaults;
         const input = { ...defaults };
         for (const key of Object.keys(defaults)) {

@@ -135,6 +135,11 @@ export class LibraryController {
     return this.library.deleteAsset(this.user(req), id, assetId);
   }
 
+  @Delete('styles/:id')
+  deleteStyle(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    return this.library.deleteStyle(this.user(req), id);
+  }
+
   @Put('styles/:id/assets/:assetId/ai-review')
   reviewAssetAi(
     @Req() req: Request,

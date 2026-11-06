@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { DRIZZLE_DATABASE, FileService, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
 import { and, asc, count, desc, eq, exists, ilike, inArray, ne, not, notExists, or, sql, sum, type SQL } from 'drizzle-orm';
-import { garmentAsset, garmentStyle } from '@server/database/schema';
+import { garmentActivity, garmentAsset, garmentStyle } from '@server/database/schema';
 import {
   REQUIRED_LABELS, isAiIndexStatus, isAssetKind, isStorageKind,
   isStyleStatus, isDataKind, LIBRARY_MAX_PAGE_SIZE, LIBRARY_PAGE_SIZE,
@@ -18,6 +18,7 @@ import type {
   RequiredKind, AiIndexStatus, AiReviewInput, AssetBatchInput,
   AssetBatchResult, AssetUrlStatus, BatchInput, BatchResult, AssetDeleteResult,
   AssetEditInput, DiscardUploadsResult, ErpImportInput, ErpImportResult,
+  StyleDeleteResult,
   LibraryFacets, AssetInput, DxfPreview, GarmentAsset, GarmentStyle, LibraryConfig,
   LibraryList, LibraryQuery, LibraryStats, StyleDetail, StyleInput,
 } from '@shared/api.interface';
@@ -933,6 +934,58 @@ export class LibraryService {
       storage: isStorageKind(asset.storage) ? asset.storage : 'app',
       storageDeleted,
       linkedPreviewsCleared,
+    };
+  }
+
+  async deleteStyle(userId: string, styleId: string): Promise<StyleDeleteResult> {
+    const style = await this.styleById(styleId);
+    const assets = await this.db.select({
+      id: garmentAsset.id,
+      storage: garmentAsset.storage,
+      bucketId: garmentAsset.bucketId,
+      filePath: garmentAsset.filePath,
+    }).from(garmentAsset).where(eq(garmentAsset.styleId, styleId));
+
+    await this.db.transaction(async (tx) => {
+      await tx.update(garmentActivity).set({
+        styleId: null,
+        updatedAt: new Date(),
+        updatedBy: userId,
+      }).where(eq(garmentActivity.styleId, styleId));
+      await tx.delete(garmentAsset).where(eq(garmentAsset.styleId, styleId));
+      await tx.delete(garmentStyle).where(eq(garmentStyle.id, styleId));
+    });
+
+    let storageDeleted = 0;
+    let storageFailed = 0;
+    for (const asset of assets) {
+      if (asset.storage !== 'app' || !asset.bucketId || !asset.filePath) continue;
+      try {
+        await this.files.from(asset.bucketId).remove([asset.filePath]);
+        storageDeleted += 1;
+      } catch (error) {
+        storageFailed += 1;
+        this.logger.warn(
+          `款式已删除，但存储文件清理失败 asset=${asset.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    await this.workspace.record(
+      userId,
+      null,
+      'style_delete',
+      `删除款式档案：${style.code}${style.name && style.name !== style.code ? `（${style.name}）` : ''}，含 ${assets.length} 份资料`,
+    );
+
+    return {
+      success: true,
+      styleCode: style.code,
+      deletedAssets: assets.length,
+      storageDeleted,
+      storageFailed,
     };
   }
 

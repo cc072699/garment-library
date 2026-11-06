@@ -10,7 +10,7 @@ import type {
   AssetDeleteResult, AssetInput, DiscardUploadsResult, GarmentAsset, GarmentStyle,
   ImageAnalysis, LibraryConfig, DxfPreview, LibraryList,
   ImageAnalysisInput, ImageAnalysisResponse, LibraryQuery, LibraryStats,
-  StyleDetail, StyleInput,
+  StyleDetail, StyleDeleteResult, StyleInput,
 } from '@shared/api.interface';
 import { normalizeImageAnalysis } from '@shared/image-analysis';
 
@@ -110,6 +110,15 @@ export function useStyleMutations() {
     retry: false,
     onSuccess: refresh,
   });
+  const deleteStyle = useMutation({
+    mutationFn: (id: string) =>
+      request<StyleDeleteResult>('DELETE', `${root}/styles/${id}`),
+    retry: false,
+    onSuccess: (_result, id) => {
+      cache.removeQueries({ queryKey: ['library', 'detail', id] });
+      refresh();
+    },
+  });
   const reviewAi = useMutation({
     mutationFn: ({
       id,
@@ -132,7 +141,7 @@ export function useStyleMutations() {
   const collection=useMutation({mutationFn:({id,body}:{id?:string;body:CollectionInput})=>request<{id:string}>(id?'PUT':'POST',id?`${root}/collections/${id}`:`${root}/collections`,body),retry:false,onSuccess:refresh});
   const batch=useMutation({mutationFn:(body:BatchInput)=>request<BatchResult>('POST',`${root}/batch`,body),retry:false,onSuccess:refresh});
   return {
-    create, update, attach, attachBatch, cover, editAsset, deleteAsset, reviewAi, importErp,
+    create, update, attach, attachBatch, cover, editAsset, deleteAsset, deleteStyle, reviewAi, importErp,
     settings, collection, batch,
   };
 }

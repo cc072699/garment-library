@@ -90,6 +90,13 @@ export interface AssetDeleteResult {
   storageDeleted: boolean;
   linkedPreviewsCleared: number;
 }
+export interface StyleDeleteResult {
+  success: boolean;
+  styleCode: string;
+  deletedAssets: number;
+  storageDeleted: number;
+  storageFailed: number;
+}
 export interface ErpImportRow { code: string; values: Partial<Omit<StyleInput, 'code'>> }
 export interface ErpImportInput { rows: ErpImportRow[]; updateExisting: boolean }
 export interface ErpImportResult {

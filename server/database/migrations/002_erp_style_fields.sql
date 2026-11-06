@@ -1,0 +1,11 @@
+ALTER TABLE garment_style ADD COLUMN IF NOT EXISTS brand varchar(120);
+ALTER TABLE garment_style ADD COLUMN IF NOT EXISTS garment_type varchar(120);
+ALTER TABLE garment_style ADD COLUMN IF NOT EXISTS base_size varchar(40);
+ALTER TABLE garment_style ADD COLUMN IF NOT EXISTS silhouette varchar(120);
+ALTER TABLE garment_style ADD COLUMN IF NOT EXISTS erp_source varchar(120);
+COMMENT ON COLUMN garment_style.code IS 'ERP model number; unique business key';
+COMMENT ON COLUMN garment_style.brand IS 'ERP brand';
+COMMENT ON COLUMN garment_style.garment_type IS 'ERP garment type';
+COMMENT ON COLUMN garment_style.base_size IS 'Base pattern size';
+COMMENT ON COLUMN garment_style.silhouette IS 'Garment silhouette';
+COMMENT ON COLUMN garment_style.erp_source IS 'Source system for imported ERP data';

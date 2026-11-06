@@ -1102,6 +1102,24 @@ release-get 状态 finished
 客户 online URL
 ```
 
+GitHub 私有镜像：
+
+| 项目 | 当前配置 |
+| --- | --- |
+| GitHub 账号 | `cc072699` |
+| 私有仓库 | `cc072699/huili-garment-library` |
+| GitHub remote | `github` |
+| GitHub 默认分支 | `main`，镜像妙搭 `sprint/default` |
+| 妙搭 remote | `origin`，仍是妙搭发布和日常开发的主来源 |
+
+同步规则：
+
+1. 妙搭 `origin` 继续作为应用发布链路的代码来源。
+2. GitHub `github` 保存同一份源码的私有镜像，便于查找、备份和代码审阅。
+3. 每次完成需要留存的代码或文档修改后，同时推送 `origin` 和 `github`。
+4. GitHub 的 `main` 与 `sprint/default` 都镜像本地 `sprint/default`，默认查看 `main`。
+5. GitHub 不是妙搭的部署源；发布应用仍使用客户妙搭 Release。
+
 ### 15.2 当前发布事实
 
 - 客户 Git remote 已绑定客户应用。

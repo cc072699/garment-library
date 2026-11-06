@@ -97,6 +97,12 @@ export interface StyleDeleteResult {
   storageDeleted: number;
   storageFailed: number;
 }
+export interface BatchDeleteResult {
+  deleted: number;
+  deletedAssets: number;
+  storageFailed: number;
+  failed: { id: string; styleCode: string; message: string }[];
+}
 export interface ErpImportRow { code: string; values: Partial<Omit<StyleInput, 'code'>> }
 export interface ErpImportInput { rows: ErpImportRow[]; updateExisting: boolean }
 export interface ErpImportResult {

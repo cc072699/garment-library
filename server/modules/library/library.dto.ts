@@ -142,6 +142,9 @@ export class BatchDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all',{each:true}) ids!: string[];
   @IsIn(['draft','archived']) status!: 'draft'|'archived';
 }
+export class BatchDeleteDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all',{each:true}) ids!: string[];
+}
 export class ActivityQueryDto {
   @IsOptional() @IsUUID() styleId?: string;
   @IsOptional() @Type(()=>Number) @IsInt() @Min(1) page?: number;

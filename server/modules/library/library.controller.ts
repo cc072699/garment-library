@@ -1,5 +1,5 @@
 import { WorkspaceService } from './workspace.service';
-import { SettingsDto, CollectionDto, BatchDto, ActivityQueryDto } from './library.dto';
+import { SettingsDto, CollectionDto, BatchDto, BatchDeleteDto, ActivityQueryDto } from './library.dto';
 import {
   Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post,
   Put, Query, Req, UnauthorizedException,
@@ -40,6 +40,9 @@ export class LibraryController {
   activities(@Req() req:Request,@Query() query:ActivityQueryDto){return this.workspace.activities(this.user(req),query);}
   @Post('batch')
   batch(@Req() req:Request,@Body() body:BatchDto){return this.library.batch(this.user(req),body);}
+  @Post('batch-delete')
+  @HttpCode(200)
+  batchDelete(@Req() req:Request,@Body() body:BatchDeleteDto){return this.library.deleteStyles(this.user(req),body.ids);}
 
   @Get('config')
   config(@Req() req: Request) { return this.library.config(this.user(req)); }

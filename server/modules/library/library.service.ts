@@ -19,6 +19,7 @@ import type {
   AssetBatchResult, AssetUrlStatus, BatchInput, BatchResult, AssetDeleteResult,
   AssetEditInput, DiscardUploadsResult, ErpImportInput, ErpImportResult,
   StyleDeleteResult,
+  BatchDeleteResult,
   LibraryFacets, AssetInput, DxfPreview, GarmentAsset, GarmentStyle, LibraryConfig,
   LibraryList, LibraryQuery, LibraryStats, StyleDetail, StyleInput,
 } from '@shared/api.interface';
@@ -953,7 +954,12 @@ export class LibraryService {
         updatedBy: userId,
       }).where(eq(garmentActivity.styleId, styleId));
       await tx.delete(garmentAsset).where(eq(garmentAsset.styleId, styleId));
-      await tx.delete(garmentStyle).where(eq(garmentStyle.id, styleId));
+      const removed = await tx.delete(garmentStyle)
+        .where(eq(garmentStyle.id, styleId))
+        .returning({ id: garmentStyle.id });
+      if (!removed.length) {
+        throw new ConflictException('款式删除未生效，请刷新后重试；若持续出现请联系管理员');
+      }
     });
 
     let storageDeleted = 0;
@@ -987,6 +993,35 @@ export class LibraryService {
       storageDeleted,
       storageFailed,
     };
+  }
+
+  async deleteStyles(userId: string, ids: string[]): Promise<BatchDeleteResult> {
+    const unique = [...new Set(ids)].slice(0, 100);
+    const failed: BatchDeleteResult['failed'] = [];
+    let deleted = 0;
+    let deletedAssets = 0;
+    let storageFailed = 0;
+    for (const id of unique) {
+      try {
+        const result = await this.deleteStyle(userId, id);
+        deleted += 1;
+        deletedAssets += result.deletedAssets;
+        storageFailed += result.storageFailed;
+      } catch (error) {
+        let styleCode = '';
+        try {
+          styleCode = (await this.styleById(id)).code;
+        } catch {
+          styleCode = '';
+        }
+        failed.push({
+          id,
+          styleCode,
+          message: error instanceof Error ? error.message : '删除失败',
+        });
+      }
+    }
+    return { deleted, deletedAssets, storageFailed, failed };
   }
 
   async reviewAssetAi(

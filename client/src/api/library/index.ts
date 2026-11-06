@@ -10,7 +10,7 @@ import type {
   AssetDeleteResult, AssetInput, DiscardUploadsResult, GarmentAsset, GarmentStyle,
   ImageAnalysis, LibraryConfig, DxfPreview, LibraryList,
   ImageAnalysisInput, ImageAnalysisResponse, LibraryQuery, LibraryStats,
-  StyleDetail, StyleDeleteResult, StyleInput,
+  StyleDetail, StyleDeleteResult, BatchDeleteResult, StyleInput,
 } from '@shared/api.interface';
 import { normalizeImageAnalysis } from '@shared/image-analysis';
 
@@ -19,6 +19,7 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', u
     const timeout: number =
       url.endsWith('/import') ||
       url.endsWith('/assets/batch') ||
+      url.endsWith('/batch-delete') ||
       url.endsWith('/uploads/discard')
         ? 120000
         : 20000;
@@ -119,6 +120,17 @@ export function useStyleMutations() {
       refresh();
     },
   });
+  const deleteStyles = useMutation({
+    mutationFn: (ids: string[]) =>
+      request<BatchDeleteResult>('POST', `${root}/batch-delete`, { ids }),
+    retry: false,
+    onSuccess: (_result, ids) => {
+      for (const id of ids) {
+        cache.removeQueries({ queryKey: ['library', 'detail', id] });
+      }
+      refresh();
+    },
+  });
   const reviewAi = useMutation({
     mutationFn: ({
       id,
@@ -141,7 +153,7 @@ export function useStyleMutations() {
   const collection=useMutation({mutationFn:({id,body}:{id?:string;body:CollectionInput})=>request<{id:string}>(id?'PUT':'POST',id?`${root}/collections/${id}`:`${root}/collections`,body),retry:false,onSuccess:refresh});
   const batch=useMutation({mutationFn:(body:BatchInput)=>request<BatchResult>('POST',`${root}/batch`,body),retry:false,onSuccess:refresh});
   return {
-    create, update, attach, attachBatch, cover, editAsset, deleteAsset, deleteStyle, reviewAi, importErp,
+    create, update, attach, attachBatch, cover, editAsset, deleteAsset, deleteStyle, deleteStyles, reviewAi, importErp,
     settings, collection, batch,
   };
 }

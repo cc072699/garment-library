@@ -35,7 +35,7 @@ export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange,
     code: style?.code || '', name: style?.name || '', category: style?.category || '其他',
     gender: style?.gender || '未分类', season: style?.season || '', sizes: style?.sizes || '',
     material: style?.material || '', color: style?.color || '', tags: style?.tags || '',
-    notes: style?.notes || '', status: style?.status==='archived'?'archived':'draft',
+    notes: style?.notes || '', status: style?.status || 'draft',
   } });
   const busy = mutations.create.isPending || mutations.update.isPending;
   const submit = form.handleSubmit(async (data: Values) => {
@@ -88,7 +88,7 @@ export const StyleForm: React.FC<StyleFormProps> = ({ style, open, onOpenChange,
           <FormControl><Textarea {...field} rows={3} placeholder="记录版型特点、使用要求及待确认信息" /></FormControl><FormMessage /></FormItem>} />
         <FormField control={form.control} name="status" render={({ field }) => <FormItem><FormLabel>档案状态</FormLabel>
           <Select value={field.value} onValueChange={field.onChange}><FormControl><SelectTrigger className="w-full"><SelectValue /></SelectTrigger></FormControl>
-            <SelectContent>{(['draft','archived'] as const).map((v) => <SelectItem key={v} value={v}>{v==='archived'?'已归档':'使用中'}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
+            <SelectContent>{STYLE_STATUSES.filter((v) => v !== 'ready' || style?.status === 'ready').map((v) => <SelectItem key={v} value={v}>{v==='archived'?'已归档':v==='ready'?'使用中（已就绪）':'使用中'}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
         </div></details>
         <div className="flex flex-wrap justify-end gap-3 border-t pt-4"><Button variant="outline" type="button" disabled={busy} onClick={() => onOpenChange(false)}>取消</Button>
           <Button type="submit" disabled={busy}>{busy && <Loader2 className="animate-spin" />}{style ? '保存修改' : '创建档案'}</Button></div>

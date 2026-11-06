@@ -7,8 +7,8 @@ import {
 import { NeedLogin } from '@lark-apaas/fullstack-nestjs-core';
 import type { Request } from 'express';
 import {
-  AiReviewDto, AssetBatchDto, AssetDto, AssetEditDto, ErpImportDto, CoverDto,
-  ImageAnalysisDto, ListDto, StyleDto,
+  AiReviewDto, AssetBatchDto, AssetDto, AssetEditDto, DiscardUploadsDto,
+  ErpImportDto, CoverDto, ImageAnalysisDto, ListDto, StyleDto,
 } from './library.dto';
 import { LibraryService } from './library.service';
 import { ImageAnalysisService } from './image-analysis.service';
@@ -70,6 +70,12 @@ export class LibraryController {
 
   @Get('stats')
   stats(@Req() req: Request) { return this.library.stats(this.user(req)); }
+
+  @Post('uploads/discard')
+  @HttpCode(200)
+  discardUploads(@Req() req: Request, @Body() body: DiscardUploadsDto) {
+    return this.library.discardUploads(this.user(req), body.filePaths);
+  }
 
   @Get('styles')
   list(@Req() req: Request, @Query() query: ListDto) {

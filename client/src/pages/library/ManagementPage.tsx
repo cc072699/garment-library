@@ -70,8 +70,12 @@ const ManagementPage: React.FC = () => {
             ? <Loader2 className="mt-3 size-4 animate-spin" />
             : <dl className="mt-3 space-y-2 text-xs text-muted-foreground">
                 <div className="flex justify-between gap-4">
-                  <dt>款式 / 资料</dt>
-                  <dd>{stats.data?.styles ?? '—'} / {stats.data?.assets ?? '—'}</dd>
+                  <dt>款式</dt>
+                  <dd>{stats.data ? `${stats.data.activeStyles} 使用中 · ${stats.data.archivedStyles} 已归档` : '—'}</dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt>资料</dt>
+                  <dd>{stats.data?.assets ?? '—'}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
                   <dt>已登记文件</dt>
@@ -82,6 +86,16 @@ const ManagementPage: React.FC = () => {
                   <dd>{stats.data?.withoutImages ?? '—'}</dd>
                 </div>
               </dl>}
+          {stats.data && stats.data.assetUrlFailures > 0 && <p className="mt-3 text-xs text-amber-700">
+            本次运行期间文件链接生成失败 {stats.data.assetUrlFailures} 次
+            {stats.data.assetUrlLastFailureAt
+              ? `，最近 ${new Date(stats.data.assetUrlLastFailureAt).toLocaleString('zh-CN', {
+                  timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit',
+                  hour: '2-digit', minute: '2-digit',
+                })}`
+              : ''}
+            。页面会短暂显示“暂不可用”，可稍后刷新重试。
+          </p>}
           <Button className="mt-3" size="sm" variant="ghost" asChild>
             <Link to="/storage">查看详细用量</Link>
           </Button>

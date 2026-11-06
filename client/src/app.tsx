@@ -3,11 +3,12 @@ import { Route, Routes } from 'react-router-dom';
 
 import { LibraryLayout } from './pages/library/LibraryLayout';
 import LibraryPage from './pages/library';
-import StyleDetail from './pages/library/StyleDetail';
-import ImageSearch from './pages/library/ImageSearch';
-import ManagementPage from './pages/library/ManagementPage';
-import StoragePage from './pages/library/StoragePage';
 import NotFound from './pages/NotFound/NotFound';
+
+const StyleDetail = React.lazy(() => import('./pages/library/StyleDetail'));
+const ImageSearch = React.lazy(() => import('./pages/library/ImageSearch'));
+const ManagementPage = React.lazy(() => import('./pages/library/ManagementPage'));
+const StoragePage = React.lazy(() => import('./pages/library/StoragePage'));
 
 const RoutesComponent = () => {
   return (

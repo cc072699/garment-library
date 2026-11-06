@@ -12,7 +12,7 @@ import type {
 } from '@shared/api.interface';
 import { inferAssetKind } from '@shared/library-domain';
 import {
-  analyzeImage, prepareUpload, useStyleMutations,
+  analyzeImage, discardUploads, prepareUpload, useStyleMutations,
 } from '@client/src/api/library';
 import { getApiErrorMessage } from '@client/src/lib/api-error';
 import { Button } from '@client/src/components/ui/button';
@@ -192,6 +192,12 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
         id: styleId,
         body: { items: preparedItems },
       });
+      const failedUploads: string[] = result.items
+        .filter((item) => !item.success && item.filePath)
+        .map((item) => item.filePath);
+      if (failedUploads.length) {
+        void discardUploads(failedUploads).catch(() => undefined);
+      }
       const serverOutcomes: Outcome[] = result.items.map((item) => ({
         name: item.name,
         success: item.success,
@@ -209,6 +215,12 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
         onOpenChange(false);
       }
     } catch (error) {
+      const pendingUploads: string[] = preparedItems
+        .filter((item) => item.storage === 'app' && item.filePath)
+        .map((item) => item.filePath);
+      if (pendingUploads.length) {
+        void discardUploads(pendingUploads).catch(() => undefined);
+      }
       toast.error(getApiErrorMessage(error, '资料入库失败，请重试'));
     } finally {
       setPreparing(false);

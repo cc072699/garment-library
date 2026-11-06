@@ -2,9 +2,11 @@ export const CATEGORIES = ['背心', '衬衫', 'T恤', '卫衣', '毛衣', '西�
 export type Category = (typeof CATEGORIES)[number];
 export const GENDERS = ['女装', '男装', '中性', '童装', '未分类'] as const;
 export type Gender = (typeof GENDERS)[number];
+export const LIBRARY_PAGE_SIZE = 24;
+export const LIBRARY_MAX_PAGE_SIZE = 100;
 export const STYLE_STATUSES = ['draft', 'ready', 'archived'] as const;
 export type StyleStatus = (typeof STYLE_STATUSES)[number];
-export const AI_INDEX_STATUSES = ['pending', 'processing', 'ready', 'failed'] as const;
+export const AI_INDEX_STATUSES = ['pending', 'processing', 'ready', 'failed', 'ignored'] as const;
 export type AiIndexStatus = (typeof AI_INDEX_STATUSES)[number];
 export const STYLE_STATUS_LABELS: Record<StyleStatus, string> = {
   draft: '使用中', ready: '使用中', archived: '已归档',
@@ -18,6 +20,8 @@ export const ASSET_KIND_LABELS: Record<AssetKind, string> = {
 };
 export const STORAGE_KINDS = ['app', 'drive'] as const;
 export type StorageKind = (typeof STORAGE_KINDS)[number];
+export const ASSET_URL_STATUSES = ['ready', 'missing', 'failed'] as const;
+export type AssetUrlStatus = (typeof ASSET_URL_STATUSES)[number];
 export const isAssetKind = (v: string): v is AssetKind => (ASSET_KINDS as readonly string[]).includes(v);
 export const isStorageKind = (v: string): v is StorageKind => (STORAGE_KINDS as readonly string[]).includes(v);
 export const isStyleStatus = (v: string): v is StyleStatus => (STYLE_STATUSES as readonly string[]).includes(v);
@@ -46,7 +50,7 @@ export interface StyleInput {
   brand: string; garmentType: string; baseSize: string; silhouette: string; erpSource: string;
 }
 export interface GarmentStyle extends StyleInput {
-  id: string; coverAssetId: string | null; coverUrl: string | null;
+  id: string; coverAssetId: string | null; coverUrl: string | null; coverUrlStatus: AssetUrlStatus;
   assetCount: number; imageCount: number; patternCount: number;
   prjCount: number; pdfCount: number; previewCount: number; missingItems: string[];
   aiTags: string; aiDescription: string; aiIndexStatus: AiIndexStatus; aiIndexedAt: string | null;
@@ -63,7 +67,7 @@ export interface AssetInput {
   aiAnalysis?: ImageAnalysis | null;
 }
 export interface GarmentAsset extends AssetInput {
-  id: string; styleId: string; url: string | null; createdAt: string;
+  id: string; styleId: string; url: string | null; urlStatus: AssetUrlStatus; createdAt: string;
   aiTags: string; aiDescription: string; aiStatus: AiIndexStatus; aiIndexedAt: string | null;
 }
 export interface StyleDetail { style: GarmentStyle; assets: GarmentAsset[] }
@@ -96,8 +100,10 @@ export interface LibraryList {
   items: GarmentStyle[]; total: number; page: number; pageSize: number;
 }
 export interface LibraryStats {
-  styles: number; images: number; patterns: number; assets: number; bytes: number;
+  styles: number; activeStyles: number; archivedStyles: number;
+  images: number; patterns: number; assets: number; bytes: number;
   withoutImages: number; driveFiles: number; appFiles: number;
+  assetUrlFailures: number; assetUrlLastFailureAt: string | null;
 }
 export interface LibraryConfig { bucketId: string; uploadPrefix: string }
 export interface ImageAnalysis {
@@ -129,12 +135,15 @@ export interface WorkspaceOverview {
   totals: { styles: number; images: number; prj: number; incomplete: number; complete: number; archived: number };
   collections: LibraryCollection[]; updatedAt: string | null;
 }
-export interface LibraryActivity { id: string; styleId: string | null; styleCode: string; action: string; message: string; createdAt: string }
+export interface LibraryActivity { id: string; styleId: string | null; styleCode: string; action: string; message: string; createdBy: string; createdAt: string }
 export interface AssetBatchInput { items: AssetInput[] }
 export interface AssetBatchItemResult {
-  name: string; success: boolean; asset: GarmentAsset | null; error: string;
+  name: string; filePath: string; success: boolean; asset: GarmentAsset | null; error: string;
 }
 export interface AssetBatchResult { items: AssetBatchItemResult[] }
+export interface DiscardUploadsResult {
+  requested: number; removed: number; referenced: number; invalid: number; failed: number;
+}
 export interface BatchInput { ids: string[]; status: 'draft' | 'archived' }
 export interface BatchResult { updated: number }
 

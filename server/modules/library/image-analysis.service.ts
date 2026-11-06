@@ -63,7 +63,7 @@ export class ImageAnalysisService {
       sourceSha256: row.sourceSha256,
       durationMs: row.durationMs || 0,
       cached: true,
-      savedAt: row.createdAt.toISOString(),
+      savedAt: row.updatedAt.toISOString(),
     };
   }
 
@@ -90,17 +90,35 @@ export class ImageAnalysisService {
     if (!analysis.category && !analysis.tags && !analysis.description) {
       throw new BadRequestException('识图结果为空，请重新选择清晰的服装图片');
     }
+    const [existing] = await this.db.select().from(garmentAiJob)
+      .where(and(
+        eq(garmentAiJob.sourceSha256, sourceSha256),
+        eq(garmentAiJob.capabilityId, 'garment-image-tags'),
+        eq(garmentAiJob.promptVersion, IMAGE_ANALYSIS_PROMPT_VERSION),
+        isNull(garmentAiJob.assetId),
+      ))
+      .orderBy(desc(garmentAiJob.createdAt))
+      .limit(1);
+    const values = {
+      status: input.status || 'confirmed',
+      analysisJson: JSON.stringify(analysis),
+      errorMessage: '',
+      durationMs: Math.max(0, Math.round(input.durationMs)),
+      updatedBy: userId,
+      updatedAt: new Date(),
+    };
+    if (existing) {
+      const [row] = await this.db.update(garmentAiJob).set(values)
+        .where(eq(garmentAiJob.id, existing.id)).returning();
+      return { ...this.toResponse(row), cached: false };
+    }
     const [row] = await this.db.insert(garmentAiJob).values({
       assetId: null,
       sourceSha256,
       capabilityId: 'garment-image-tags',
       promptVersion: IMAGE_ANALYSIS_PROMPT_VERSION,
-      status: input.status || 'confirmed',
-      analysisJson: JSON.stringify(analysis),
-      errorMessage: '',
-      durationMs: Math.max(0, Math.round(input.durationMs)),
+      ...values,
       createdBy: userId,
-      updatedBy: userId,
     }).returning();
     return { ...this.toResponse(row), cached: false };
   }
@@ -186,5 +204,19 @@ export class ImageAnalysisService {
         'confirmed',
       );
     }
+  }
+
+  async ignoreAssetAnalysis(userId: string, assetId: string): Promise<void> {
+    const [existing] = await this.db.select({ id: garmentAiJob.id })
+      .from(garmentAiJob)
+      .where(eq(garmentAiJob.assetId, assetId))
+      .orderBy(desc(garmentAiJob.createdAt))
+      .limit(1);
+    if (!existing) return;
+    await this.db.update(garmentAiJob).set({
+      status: 'ignored',
+      updatedAt: new Date(),
+      updatedBy: userId,
+    }).where(eq(garmentAiJob.id, existing.id));
   }
 }

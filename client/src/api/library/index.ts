@@ -7,8 +7,8 @@ import type {
   AiReviewInput, AssetBatchInput, AssetBatchResult, WorkspaceOverview,
   LibrarySettings, CollectionInput, ActivityList, ActivityQuery, BatchInput,
   BatchResult, AssetEditInput, ErpImportInput, ErpImportResult, LibraryFacets,
-  AssetDeleteResult, AssetInput, GarmentAsset, GarmentStyle, ImageAnalysis, LibraryConfig,
-  DxfPreview, LibraryList,
+  AssetDeleteResult, AssetInput, DiscardUploadsResult, GarmentAsset, GarmentStyle,
+  ImageAnalysis, LibraryConfig, DxfPreview, LibraryList,
   ImageAnalysisInput, ImageAnalysisResponse, LibraryQuery, LibraryStats,
   StyleDetail, StyleInput,
 } from '@shared/api.interface';
@@ -17,7 +17,9 @@ import { normalizeImageAnalysis } from '@shared/image-analysis';
 async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, data?: unknown, params?: object): Promise<T> {
   try {
     const timeout: number =
-      url.endsWith('/import') || url.endsWith('/assets/batch')
+      url.endsWith('/import') ||
+      url.endsWith('/assets/batch') ||
+      url.endsWith('/uploads/discard')
         ? 120000
         : 20000;
     const response = await axiosForBackend<T>({
@@ -42,19 +44,19 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', u
 const root = '/api/library';
 export const useLibrary = (query: LibraryQuery, enabled = true) => useQuery({
   enabled, queryKey: ['library', 'styles', query], placeholderData: keepPreviousData,
-  retry: 1,
+  retry: 1, staleTime: 15_000,
   queryFn: () => request<LibraryList>('GET', `${root}/styles`, undefined, query),
 });
-export const useOverview = () => useQuery({queryKey:['library','overview'],retry:1,queryFn:()=>request<WorkspaceOverview>('GET',`${root}/overview`)});
-export const useActivities = (query:ActivityQuery) => useQuery({queryKey:['library','activities',query],retry:1,queryFn:()=>request<ActivityList>('GET',`${root}/activities`,undefined,query)});
-export const useFacets = () => useQuery({ queryKey: ['library', 'facets'], retry: 1, queryFn: () => request<LibraryFacets>('GET', `${root}/facets`) });
+export const useOverview = () => useQuery({queryKey:['library','overview'],retry:1,staleTime:30_000,queryFn:()=>request<WorkspaceOverview>('GET',`${root}/overview`)});
+export const useActivities = (query:ActivityQuery) => useQuery({queryKey:['library','activities',query],retry:1,staleTime:15_000,queryFn:()=>request<ActivityList>('GET',`${root}/activities`,undefined,query)});
+export const useFacets = () => useQuery({ queryKey: ['library', 'facets'], retry: 1, staleTime: 30_000, queryFn: () => request<LibraryFacets>('GET', `${root}/facets`) });
 
 export const useStats = () => useQuery({
-  retry: 1,
+  retry: 1, staleTime: 30_000,
   queryKey: ['library', 'stats'], queryFn: () => request<LibraryStats>('GET', `${root}/stats`),
 });
 export const useStyle = (id: string | undefined) => useQuery({
-  retry: 1,
+  retry: 1, staleTime: 15_000,
   queryKey: ['library', 'detail', id], enabled: !!id,
   queryFn: () => request<StyleDetail>('GET', `${root}/styles/${id}`),
 });
@@ -141,6 +143,14 @@ export async function fileSha256(file: File): Promise<string> {
   return [...new Uint8Array(hash)]
     .map((value: number) => value.toString(16).padStart(2, '0'))
     .join('');
+}
+
+export async function discardUploads(
+  filePaths: string[],
+): Promise<DiscardUploadsResult> {
+  return request<DiscardUploadsResult>('POST', `${root}/uploads/discard`, {
+    filePaths,
+  });
 }
 
 export async function saveImageAnalysis(

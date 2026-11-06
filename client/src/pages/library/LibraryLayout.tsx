@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import {
   Link, NavLink, Outlet, useLocation, useNavigate,
 } from 'react-router-dom';
-import { HelpCircle, Search } from 'lucide-react';
+import { HelpCircle, Loader2, Search } from 'lucide-react';
 import { Toaster } from '@client/src/components/ui/sonner';
 import { Button } from '@client/src/components/ui/button';
 import {
@@ -56,7 +56,11 @@ export const LibraryLayout: React.FC = () => {
         </div>
       </div>
     </header>
-    <main className="archive-main"><Outlet /></main>
+    <main className="archive-main">
+      <Suspense fallback={<div className="archive-empty"><Loader2 className="size-5 animate-spin text-muted-foreground" /></div>}>
+        <Outlet />
+      </Suspense>
+    </main>
     <Toaster position="top-center" />
     <Dialog open={help} onOpenChange={setHelp}>
       <DialogContent>

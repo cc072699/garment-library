@@ -2,7 +2,7 @@
 
 - **日期**：2026-11-06
 - **代码基线**：`sprint/default` HEAD `2860099` + 本次未提交工作区改动
-- **范围**：仅代码层优化；未改数据库结构、未改线上数据、未创建平台角色、未发布
+- **范围**：代码层优化并已发布到客户测试环境（release `7704935781013752858`，commit `4af4fcd`）；未改数据库结构、未改线上数据、未创建平台角色
 - **依据**：`docs/ARCHITECTURE-AUDIT-2026-11-06.md`
 
 ---
@@ -103,6 +103,20 @@
 | `npm run lint` | 通过（eslint + typecheck + stylelint；修复 Windows `spawn EINVAL`） |
 
 构建后仍有约 371KB gzip 的共享 vendor chunk 警告，主要来自平台 SDK/基础组件；不属于本轮业务代码问题。
+
+**客户测试环境发布记录（2026-11-06）**
+
+| 项目 | 结果 |
+|---|---|
+| release_id | `7704935781013752858` |
+| 发布提交 | `4af4fcd` |
+| 发布状态 | `finished` |
+| 线上地址 | https://icnokrxuxiqu.feishu.link/app/app_17hgha7vgmc |
+| 运行日志 | 近 1 小时无 error 日志 |
+| 接口指标 | 发布后 error 为 0（尚未有登录用户访问，total 为 0） |
+| 访问范围 | `Tenant` + 登录可见，租户成员可直接测试 |
+
+发布后未执行数据库结构变更、角色创建或数据清理；RBAC/RLS 与数据治理仍按第 3 节待确认。
 
 ---
 

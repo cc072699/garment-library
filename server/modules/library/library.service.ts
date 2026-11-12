@@ -1,5 +1,5 @@
 import { WorkspaceService } from './workspace.service';
-import { TOP_CATEGORIES, BOTTOM_CATEGORIES, assetFlags, missingKinds, collectionFilterEntries } from '@shared/library-domain';
+import { TOP_CATEGORIES, BOTTOM_CATEGORIES, assetFlags, isOwnedUploadPath, missingKinds, collectionFilterEntries } from '@shared/library-domain';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { StyleDto } from './library.dto';
@@ -8,18 +8,21 @@ import {
   Injectable, Logger, NotFoundException, UnprocessableEntityException,
 } from '@nestjs/common';
 import { DRIZZLE_DATABASE, FileService, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
-import { and, asc, count, desc, eq, exists, ilike, ne, not, notExists, or, sql, sum, type SQL } from 'drizzle-orm';
-import { garmentAsset, garmentStyle } from '@server/database/schema';
+import { and, asc, count, desc, eq, exists, ilike, inArray, ne, not, notExists, or, sql, sum, type SQL } from 'drizzle-orm';
+import { garmentActivity, garmentAsset, garmentStyle } from '@server/database/schema';
 import {
   REQUIRED_LABELS, isAiIndexStatus, isAssetKind, isStorageKind,
-  isStyleStatus, isDataKind,
+  isStyleStatus, isDataKind, isImageAnalysisSource, LIBRARY_MAX_PAGE_SIZE, LIBRARY_PAGE_SIZE,
 } from '@shared/api.interface';
 import type {
   RequiredKind, AiIndexStatus, AiReviewInput, AssetBatchInput,
-  AssetBatchResult, BatchInput, BatchResult, AssetDeleteResult, AssetEditInput,
-  ErpImportInput, ErpImportResult, LibraryFacets, AssetInput, DxfPreview,
-  GarmentAsset, GarmentStyle, LibraryConfig, LibraryList, LibraryQuery,
-  LibraryStats, StyleDetail, StyleInput,
+  AssetBatchResult, AssetUrlStatus, BatchInput, BatchResult, AssetDeleteResult,
+  AssetEditInput, DiscardUploadsResult, ErpImportInput, ErpImportResult,
+  StyleDeleteResult,
+  BatchDeleteResult,
+  LibraryFacets, AssetInput, DxfPreview, GarmentAsset, GarmentStyle, ImageAnalysis,
+  ImageAnalysisSource, LibraryConfig,
+  LibraryList, LibraryQuery, LibraryStats, StyleDetail, StyleInput,
 } from '@shared/api.interface';
 import { isDxfPreview } from '@shared/preview-validation';
 import {
@@ -42,6 +45,7 @@ const STYLE_ASSET_COLUMNS = { id: garmentAsset.id, styleId: garmentAsset.styleId
   extension: garmentAsset.extension, kind: garmentAsset.kind, storage: garmentAsset.storage,
   filePath: garmentAsset.filePath, bucketId: garmentAsset.bucketId, driveUrl: garmentAsset.driveUrl, version: garmentAsset.version };
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+const ANALYZABLE_IMAGE_KINDS = ['garment', 'design', 'detail', 'print', 'embroidery', 'other'];
 const FILE_EXTENSIONS = [...IMAGE_EXTENSIONS, 'pdf', 'dxf', 'prj', 'zip', 'ai', 'dst', 'pes', 'plt'];
 
 @Injectable()
@@ -59,6 +63,54 @@ export class LibraryService {
     return { bucketId: await this.files.getDefaultBucket(), uploadPrefix: `library/${userId}/` };
   }
 
+  async discardUploads(
+    userId: string,
+    filePaths: string[],
+  ): Promise<DiscardUploadsResult> {
+    const bucket = await this.files.getDefaultBucket();
+    const unique = [...new Set(filePaths.map((path) => path.trim()).filter(Boolean))]
+      .slice(0, 20);
+    let invalid = 0;
+    const allowed = unique.filter((filePath) => {
+      const valid = isOwnedUploadPath(userId, filePath);
+      if (!valid) invalid += 1;
+      return valid;
+    });
+    if (!allowed.length) {
+      return { requested: unique.length, removed: 0, referenced: 0, invalid, failed: 0 };
+    }
+    const referencedRows = await this.db.select({ filePath: garmentAsset.filePath })
+      .from(garmentAsset)
+      .where(and(
+        eq(garmentAsset.storage, 'app'),
+        inArray(garmentAsset.filePath, allowed),
+      ));
+    const referenced = new Set(
+      referencedRows.map((row) => row.filePath.replace(/^\/+/u, '')),
+    );
+    const deletable = allowed.filter(
+      (filePath) => !referenced.has(filePath.replace(/^\/+/u, '')),
+    );
+    let removed = 0;
+    let failed = 0;
+    for (const filePath of deletable) {
+      try {
+        await this.files.from(bucket).remove([filePath]);
+        removed += 1;
+      } catch (error) {
+        failed += 1;
+        this.logger.warn(
+          `未登记上传文件清理失败 path=${filePath}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    return {
+      requested: unique.length, removed, referenced: referenced.size, invalid, failed,
+    };
+  }
+
   private async styleById(id: string): Promise<StyleRow> {
     const [row] = await this.db.select().from(garmentStyle)
       .where(eq(garmentStyle.id, id)).limit(1);
@@ -66,14 +118,21 @@ export class LibraryService {
     return row;
   }
 
-  private async assetUrl(row: StyleAssetRow): Promise<string | null> {
-    if (row.storage === 'drive') return row.driveUrl || null;
-    if (!row.filePath || !row.bucketId) return null;
+  private async assetLink(
+    row: StyleAssetRow,
+  ): Promise<{ url: string | null; status: AssetUrlStatus }> {
+    if (row.storage === 'drive') {
+      return { url: row.driveUrl || null, status: row.driveUrl ? 'ready' : 'missing' };
+    }
+    if (!row.filePath || !row.bucketId) {
+      return { url: null, status: 'missing' };
+    }
     try {
-      return await this.assetUrls.resolve(row.bucketId, row.filePath, 3600);
+      const url = await this.assetUrls.resolve(row.bucketId, row.filePath, 3600);
+      return url ? { url, status: 'ready' } : { url: null, status: 'failed' };
     } catch (error) {
       this.logger.warn(`附件访问链接生成失败 asset=${row.id}: ${error instanceof Error ? error.message : String(error)}`);
-      return null;
+      return { url: null, status: 'failed' };
     }
   }
 
@@ -89,6 +148,7 @@ export class LibraryService {
   }
 
   private async mapAsset(row: AssetRow): Promise<GarmentAsset> {
+    const link = await this.assetLink(row);
     return {
       id: row.id, styleId: row.styleId, name: row.name,
       kind: isAssetKind(row.kind) ? row.kind : 'other',
@@ -98,11 +158,15 @@ export class LibraryService {
       version: row.version, notes: row.notes, sha256: row.sha256,
       preview: this.readPreview(row.previewJson), previewError: row.previewError,
       relatedAssetId: row.relatedAssetId,
+      aiCategory: row.aiCategory,
+      aiGender: row.aiGender,
+      aiColor: row.aiColor,
       aiTags: mergeTags(row.aiTags),
       aiDescription: row.aiDescription,
       aiStatus: isAiIndexStatus(row.aiStatus) ? row.aiStatus : 'pending',
       aiIndexedAt: row.aiIndexedAt?.toISOString() || null,
-      url: await this.assetUrl(row), createdAt: row.createdAt.toISOString(),
+      analysisSource: isImageAnalysisSource(row.analysisSource) ? row.analysisSource : '',
+      url: link.url, urlStatus: link.status, createdAt: row.createdAt.toISOString(),
     };
   }
 
@@ -118,6 +182,7 @@ export class LibraryService {
       .orderBy(desc(garmentAsset.createdAt));
     const images: StyleAssetRow[] = assets.filter((a: StyleAssetRow) => IMAGE_EXTENSIONS.includes(a.extension) && a.storage === 'app' && ['garment','design','detail','print','embroidery','other'].includes(a.kind));
     const cover: StyleAssetRow | undefined = images.find((a: StyleAssetRow) => a.id === row.coverAssetId) || images[0];
+    const coverLink = cover ? await this.assetLink(cover) : null;
     const requiredKinds=required || (await this.workspace.settings(userId)).requiredKinds;
     const missing=missingKinds(assets,requiredKinds);
     const pattern=assets.find((a)=>a.extension==='prj') || assets.find((a)=>['dxf','plt'].includes(a.extension));
@@ -141,7 +206,8 @@ export class LibraryService {
       tags: row.tags, notes: row.notes, status: isStyleStatus(row.status) ? row.status : 'draft',
       brand: row.brand || '', garmentType: row.garmentType || '', baseSize: row.baseSize || '',
       silhouette: row.silhouette || '', erpSource: row.erpSource || '',
-      coverAssetId: row.coverAssetId, coverUrl: cover ? await this.assetUrl(cover) : null,
+      coverAssetId: row.coverAssetId, coverUrl: coverLink?.url ?? null,
+      coverUrlStatus: coverLink?.status ?? 'missing',
       assetCount: assets.length, imageCount: images.length,
       patternCount: assets.filter((a: StyleAssetRow) => ['dxf','prj','plt'].includes(a.extension)).length,
       prjCount: assets.filter((a: StyleAssetRow) => a.extension === 'prj').length,
@@ -283,8 +349,10 @@ export class LibraryService {
       }
     }
     const page: number = query.page || 1;
-    const pageSize: number = query.pageSize || 24;
-    const [{ total }] = await this.db.select({ total: count() }).from(garmentStyle).where(and(...conditions));
+    const pageSize: number = Math.min(
+      query.pageSize || LIBRARY_PAGE_SIZE,
+      LIBRARY_MAX_PAGE_SIZE,
+    );
     const descriptiveTagMatches: SQL<number>[] = requestedTags.map((tag: string) => {
       const exactTagMatch: SQL<boolean> = sql<boolean>`
         ${tag} = ANY(
@@ -352,7 +420,9 @@ export class LibraryService {
           : desc(garmentStyle.updatedAt),
       desc(garmentStyle.id),
     ];
-    const rows: StyleRow[] = await this.db.select().from(garmentStyle).where(and(...conditions))
+    const countQuery = this.db.select({ total: count() }).from(garmentStyle)
+      .where(and(...conditions));
+    const rowsQuery = this.db.select().from(garmentStyle).where(and(...conditions))
       .orderBy(
         ...(query.matchMode === 'ranked' &&
         (query.category || requestedTags.length)
@@ -360,6 +430,8 @@ export class LibraryService {
           : defaultOrder),
       )
       .limit(pageSize).offset((page - 1) * pageSize);
+    const [totalRows, rows] = await Promise.all([countQuery, rowsQuery]);
+    const total: number = totalRows[0]?.total || 0;
     const ids = rows.map((row: StyleRow) => row.id);
     const assets: StyleAssetRow[] = ids.length ? await this.db.select(STYLE_ASSET_COLUMNS).from(garmentAsset).where(and(
       or(...ids.map((id) => eq(garmentAsset.styleId, id))),
@@ -377,11 +449,17 @@ export class LibraryService {
   }
 
   async detail(userId: string, id: string): Promise<StyleDetail> {
-    const row: StyleRow = await this.styleById(id);
-    const assets: AssetRow[] = await this.db.select().from(garmentAsset)
-      .where(eq(garmentAsset.styleId, id))
-      .orderBy(desc(garmentAsset.createdAt));
-    return { style: await this.mapStyle(row, userId, assets), assets: await Promise.all(assets.map((a: AssetRow) => this.mapAsset(a))) };
+    const [row, assets]: [StyleRow, AssetRow[]] = await Promise.all([
+      this.styleById(id),
+      this.db.select().from(garmentAsset)
+        .where(eq(garmentAsset.styleId, id))
+        .orderBy(desc(garmentAsset.createdAt)),
+    ]);
+    const [style, mappedAssets] = await Promise.all([
+      this.mapStyle(row, userId, assets),
+      Promise.all(assets.map((asset: AssetRow) => this.mapAsset(asset))),
+    ]);
+    return { style, assets: mappedAssets };
   }
 
   async prjPreview(
@@ -456,14 +534,16 @@ export class LibraryService {
     const assets = await this.db.select({
       kind: garmentAsset.kind,
       extension: garmentAsset.extension,
+      aiCategory: garmentAsset.aiCategory,
+      aiGender: garmentAsset.aiGender,
+      aiColor: garmentAsset.aiColor,
       aiTags: garmentAsset.aiTags,
       aiDescription: garmentAsset.aiDescription,
       aiStatus: garmentAsset.aiStatus,
     }).from(garmentAsset).where(eq(garmentAsset.styleId, styleId));
     const imageAssets = assets.filter((asset) =>
       IMAGE_EXTENSIONS.includes(asset.extension) &&
-      ['garment', 'design', 'detail', 'print', 'embroidery', 'other']
-        .includes(asset.kind),
+      ANALYZABLE_IMAGE_KINDS.includes(asset.kind),
     );
     const statuses: string[] = imageAssets.map((asset) => asset.aiStatus);
     const confirmed = imageAssets.filter((asset) => asset.aiStatus === 'ready');
@@ -471,12 +551,25 @@ export class LibraryService {
     if (statuses.includes('processing')) status = 'processing';
     else if (confirmed.length && statuses.includes('pending')) status = 'processing';
     else if (confirmed.length) status = 'ready';
-    else if (imageAssets.length && statuses.every((value) => value === 'failed')) {
+    else if (imageAssets.length && imageAssets.every((asset) => asset.aiStatus === 'ignored')) {
+      status = 'ignored';
+    } else if (imageAssets.length && statuses.every((value) => value === 'failed' || value === 'ignored')) {
       status = 'failed';
     }
-    const tags: string = mergeTags(...confirmed.map((asset) => asset.aiTags));
+    const tags: string = mergeTags(...confirmed.flatMap((asset) => [
+      asset.aiTags,
+      asset.aiCategory,
+      asset.aiGender,
+      asset.aiColor,
+    ]));
     const description: string = confirmed
-      .map((asset) => asset.aiDescription.trim())
+      .map((asset) => [
+        asset.aiCategory && `品类：${asset.aiCategory}`,
+        asset.aiGender && `适用：${asset.aiGender}`,
+        asset.aiColor && `主色：${asset.aiColor}`,
+        asset.aiDescription.trim(),
+        asset.aiTags && `标签：${asset.aiTags}`,
+      ].filter(Boolean).join('；'))
       .filter(Boolean)
       .slice(0, 3)
       .join('；')
@@ -486,6 +579,38 @@ export class LibraryService {
       aiDescription: description,
       aiIndexStatus: status,
       aiIndexedAt: status === 'ready' ? new Date() : null,
+    }).where(eq(garmentStyle.id, styleId));
+  }
+
+  private async syncStyleFromAnalyses(
+    userId: string,
+    styleId: string,
+    analyses: ImageAnalysis[],
+  ): Promise<void> {
+    const usable = analyses.filter((analysis) =>
+      analysis.category || analysis.gender || analysis.color,
+    );
+    if (!usable.length) return;
+    const style = await this.styleById(styleId);
+    const category = usable.find((analysis) => analysis.category)?.category;
+    const gender = usable.find((analysis) => analysis.gender)?.gender;
+    const color = usable.find((analysis) => analysis.color)?.color;
+    const nextCategory = category && (!style.category.trim() || style.category === '其他')
+      ? category : style.category;
+    const nextGender = gender && (!style.gender.trim() || style.gender === '未分类')
+      ? gender : style.gender;
+    const nextColor = color && !style.color.trim() ? color : style.color;
+    if (
+      nextCategory === style.category &&
+      nextGender === style.gender &&
+      nextColor === style.color
+    ) return;
+    await this.db.update(garmentStyle).set({
+      category: nextCategory,
+      gender: nextGender,
+      color: nextColor,
+      updatedAt: new Date(),
+      updatedBy: userId,
     }).where(eq(garmentStyle.id, styleId));
   }
 
@@ -523,10 +648,32 @@ export class LibraryService {
     userId: string,
     styleId: string,
     body: AssetInput,
-    recordActivity = true,
+    options: {
+      recordActivity?: boolean;
+      refreshIndex?: boolean;
+      styleExists?: boolean;
+      touchStyle?: boolean;
+      syncStyleFields?: boolean;
+    } = {},
   ): Promise<GarmentAsset> {
-    await this.styleById(styleId);
-    const extension: string = body.extension.toLowerCase().replace(/^\./u, '');
+    const {
+      recordActivity = true,
+      refreshIndex = true,
+      styleExists = false,
+      touchStyle = true,
+      syncStyleFields = true,
+    } = options;
+    if (!styleExists) await this.styleById(styleId);
+    const name: string = body.name.trim();
+    const version: string = body.version.trim();
+    if (!name || !version) {
+      throw new BadRequestException('资料名称和版本不能为空');
+    }
+    const sha256: string = body.sha256.trim().toLowerCase();
+    if (sha256 && !/^[a-f0-9]{64}$/u.test(sha256)) {
+      throw new BadRequestException('文件哈希格式不正确');
+    }
+    const extension: string = body.extension.trim().toLowerCase().replace(/^\./u, '');
     if (body.kind === 'pattern_preview' && !IMAGE_EXTENSIONS.includes(extension) && extension !== 'pdf') {
       throw new BadRequestException('版型预览图请上传 JPG、PNG、WebP 或 PDF');
     }
@@ -548,8 +695,7 @@ export class LibraryService {
     } else {
       const bucket: string = await this.files.getDefaultBucket();
       if (body.bucketId !== bucket) throw new ForbiddenException('附件不属于当前应用存储');
-      const normalizedPath: string = body.filePath.replace(/^\/+/u, '');
-      if (!normalizedPath.startsWith(`library/${userId}/`) || normalizedPath.split('/').includes('..')) {
+      if (!isOwnedUploadPath(userId, body.filePath)) {
         throw new ForbiddenException('附件不属于当前用户的上传目录');
       }
       const metadata = await this.files.from(bucket).getFileMetadata(body.filePath);
@@ -578,31 +724,42 @@ export class LibraryService {
         throw new BadRequestException('关联的版型原件不属于当前款式');
       }
     }
-    if (body.sha256) {
+    if (sha256) {
       const existing: AssetRow[] = await this.db.select().from(garmentAsset).where(and(
         eq(garmentAsset.styleId, styleId),
-        eq(garmentAsset.sha256, body.sha256), eq(garmentAsset.version, body.version),
+        eq(garmentAsset.sha256, sha256), eq(garmentAsset.version, version),
       )).limit(1);
       if (existing[0]) throw new ConflictException('该款式的此版本中已存在相同文件，请勿重复添加');
     }
-    const aiAnalysis = body.aiAnalysis && IMAGE_EXTENSIONS.includes(extension)
+    const aiAnalysis = body.aiAnalysis && IMAGE_EXTENSIONS.includes(extension) &&
+      ANALYZABLE_IMAGE_KINDS.includes(body.kind)
       ? normalizeImageAnalysis(body.aiAnalysis)
       : null;
     const hasAiResult: boolean = !!aiAnalysis && !!(
-      aiAnalysis.category || aiAnalysis.tags || aiAnalysis.description
+      aiAnalysis.category || aiAnalysis.gender || aiAnalysis.tags ||
+      aiAnalysis.color || aiAnalysis.description
     );
+    const analysisSource: ImageAnalysisSource | '' = hasAiResult &&
+      isImageAnalysisSource(String(body.analysisSource || ''))
+      ? body.analysisSource as ImageAnalysisSource
+      : hasAiResult ? 'ai' : '';
+    const analysisReady: boolean = analysisSource === 'manual';
     const [row] = await this.db.insert(garmentAsset).values({
-      styleId, name: body.name, kind: body.kind, extension, mimeType: body.mimeType, bytes: body.bytes,
+      styleId, name, kind: body.kind, extension, mimeType: body.mimeType, bytes: body.bytes,
       storage: body.storage, filePath: body.storage === 'app' ? body.filePath : '',
       bucketId: body.storage === 'app' ? body.bucketId : '', driveUrl: body.storage === 'drive' ? body.driveUrl : '',
-      version: body.version, notes: body.notes, sha256: body.sha256,
+      version, notes: body.notes, sha256,
       previewJson: body.preview ? JSON.stringify(body.preview) : null,
       previewError: body.previewError,
       relatedAssetId,
+      aiCategory: hasAiResult ? aiAnalysis.category : '',
+      aiGender: hasAiResult ? aiAnalysis.gender : '',
+      aiColor: hasAiResult ? aiAnalysis.color : '',
       aiTags: hasAiResult ? aiAnalysis.tags : '',
       aiDescription: hasAiResult ? aiAnalysis.description : '',
-      aiStatus: 'pending',
-      aiIndexedAt: null,
+      aiStatus: analysisReady ? 'ready' : 'pending',
+      aiIndexedAt: analysisReady ? new Date() : null,
+      analysisSource,
       createdBy: userId,
       updatedBy: userId,
     }).returning();
@@ -610,13 +767,20 @@ export class LibraryService {
       await this.imageAnalysis.recordAssetAnalysis(
         userId,
         row.id,
-        body.sha256,
+        sha256,
         aiAnalysis,
+        0,
+        analysisReady ? 'confirmed' : 'success',
       );
     }
-    await this.db.update(garmentStyle).set({ updatedAt: new Date(), updatedBy: userId })
-      .where(eq(garmentStyle.id, styleId));
-    await this.refreshStyleAiIndex(styleId);
+    if (analysisReady && syncStyleFields && body.syncStyleFields !== false && aiAnalysis) {
+      await this.syncStyleFromAnalyses(userId, styleId, [aiAnalysis]);
+    }
+    if (touchStyle) {
+      await this.db.update(garmentStyle).set({ updatedAt: new Date(), updatedBy: userId })
+        .where(eq(garmentStyle.id, styleId));
+    }
+    if (refreshIndex) await this.refreshStyleAiIndex(styleId);
     if (recordActivity) {
       await this.workspace.record(
         userId,
@@ -641,10 +805,17 @@ export class LibraryService {
           userId,
           styleId,
           input,
-          false,
+          {
+            recordActivity: false,
+            refreshIndex: false,
+            styleExists: true,
+            touchStyle: false,
+            syncStyleFields: false,
+          },
         );
         items.push({
           name: input.name,
+          filePath: input.storage === 'app' ? input.filePath : '',
           success: true,
           asset,
           error: '',
@@ -652,6 +823,7 @@ export class LibraryService {
       } catch (error) {
         items.push({
           name: input.name,
+          filePath: input.storage === 'app' ? input.filePath : '',
           success: false,
           asset: null,
           error: error instanceof BadRequestException ||
@@ -664,6 +836,31 @@ export class LibraryService {
     }
     const succeeded: number = items.filter((item) => item.success).length;
     const failed: number = items.length - succeeded;
+    if (succeeded) {
+      try {
+        const manualAnalyses: ImageAnalysis[] = body.items.flatMap((input) =>
+          input.analysisSource === 'manual' &&
+          input.syncStyleFields !== false &&
+          input.aiAnalysis
+            ? [normalizeImageAnalysis(input.aiAnalysis)]
+            : [],
+        );
+        if (manualAnalyses.length) {
+          await this.syncStyleFromAnalyses(userId, styleId, manualAnalyses);
+        }
+        await this.db.update(garmentStyle).set({
+          updatedAt: new Date(),
+          updatedBy: userId,
+        }).where(eq(garmentStyle.id, styleId));
+        await this.refreshStyleAiIndex(styleId);
+      } catch (error) {
+        this.logger.warn(
+          `批量入库已保存，但款式更新时间或 AI 汇总刷新失败 style=${styleId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
     if (items.length) {
       await this.workspace.record(
         userId,
@@ -690,25 +887,25 @@ export class LibraryService {
   }
 
   async facets(_userId: string): Promise<LibraryFacets> {
-    const rows = await this.db.select({
-      category: garmentStyle.category,
-      brand: garmentStyle.brand,
-      season: garmentStyle.season,
-      baseSize: garmentStyle.baseSize,
-      tags: garmentStyle.tags,
-      aiTags: garmentStyle.aiTags,
-      importBatch: garmentStyle.importBatch,
-    }).from(garmentStyle);
-    const unique = (values: (string | null)[]): string[] => [...new Set(values.filter((v): v is string => !!v))].sort();
-    const tags: string[] = unique(rows.flatMap((row) =>
+    const [categories, brands, seasons, baseSizes, importBatches, tagRows] = await Promise.all([
+      this.db.selectDistinct({ value: garmentStyle.category }).from(garmentStyle),
+      this.db.selectDistinct({ value: garmentStyle.brand }).from(garmentStyle),
+      this.db.selectDistinct({ value: garmentStyle.season }).from(garmentStyle),
+      this.db.selectDistinct({ value: garmentStyle.baseSize }).from(garmentStyle),
+      this.db.selectDistinct({ value: garmentStyle.importBatch }).from(garmentStyle),
+      this.db.select({ tags: garmentStyle.tags, aiTags: garmentStyle.aiTags }).from(garmentStyle),
+    ]);
+    const unique = (rows: { value: string | null }[]): string[] =>
+      [...new Set(rows.map((row) => row.value).filter((v): v is string => !!v))].sort();
+    const tags: string[] = [...new Set(tagRows.flatMap((row) =>
       splitTagText(mergeTags(row.tags, row.aiTags)),
-    )).sort((left: string, right: string) => left.localeCompare(right, 'zh-CN'));
+    ))].sort((left: string, right: string) => left.localeCompare(right, 'zh-CN'));
     return {
-      categories: unique(rows.map((r) => r.category)),
-      brands: unique(rows.map((r) => r.brand)),
-      seasons: unique(rows.map((r) => r.season)),
-      baseSizes: unique(rows.map((r) => r.baseSize)),
-      importBatches: unique(rows.map((r) => r.importBatch)),
+      categories: unique(categories),
+      brands: unique(brands),
+      seasons: unique(seasons),
+      baseSizes: unique(baseSizes),
+      importBatches: unique(importBatches),
       tags,
     };
   }
@@ -821,6 +1018,92 @@ export class LibraryService {
     };
   }
 
+  async deleteStyle(userId: string, styleId: string): Promise<StyleDeleteResult> {
+    const style = await this.styleById(styleId);
+    const assets = await this.db.select({
+      id: garmentAsset.id,
+      storage: garmentAsset.storage,
+      bucketId: garmentAsset.bucketId,
+      filePath: garmentAsset.filePath,
+    }).from(garmentAsset).where(eq(garmentAsset.styleId, styleId));
+
+    await this.db.transaction(async (tx) => {
+      await tx.update(garmentActivity).set({
+        styleId: null,
+        updatedAt: new Date(),
+        updatedBy: userId,
+      }).where(eq(garmentActivity.styleId, styleId));
+      await tx.delete(garmentAsset).where(eq(garmentAsset.styleId, styleId));
+      const removed = await tx.delete(garmentStyle)
+        .where(eq(garmentStyle.id, styleId))
+        .returning({ id: garmentStyle.id });
+      if (!removed.length) {
+        throw new ConflictException('款式删除未生效，请刷新后重试；若持续出现请联系管理员');
+      }
+    });
+
+    let storageDeleted = 0;
+    let storageFailed = 0;
+    for (const asset of assets) {
+      if (asset.storage !== 'app' || !asset.bucketId || !asset.filePath) continue;
+      try {
+        await this.files.from(asset.bucketId).remove([asset.filePath]);
+        storageDeleted += 1;
+      } catch (error) {
+        storageFailed += 1;
+        this.logger.warn(
+          `款式已删除，但存储文件清理失败 asset=${asset.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    await this.workspace.record(
+      userId,
+      null,
+      'style_delete',
+      `删除款式档案：${style.code}${style.name && style.name !== style.code ? `（${style.name}）` : ''}，含 ${assets.length} 份资料`,
+    );
+
+    return {
+      success: true,
+      styleCode: style.code,
+      deletedAssets: assets.length,
+      storageDeleted,
+      storageFailed,
+    };
+  }
+
+  async deleteStyles(userId: string, ids: string[]): Promise<BatchDeleteResult> {
+    const unique = [...new Set(ids)].slice(0, 100);
+    const failed: BatchDeleteResult['failed'] = [];
+    let deleted = 0;
+    let deletedAssets = 0;
+    let storageFailed = 0;
+    for (const id of unique) {
+      try {
+        const result = await this.deleteStyle(userId, id);
+        deleted += 1;
+        deletedAssets += result.deletedAssets;
+        storageFailed += result.storageFailed;
+      } catch (error) {
+        let styleCode = '';
+        try {
+          styleCode = (await this.styleById(id)).code;
+        } catch {
+          styleCode = '';
+        }
+        failed.push({
+          id,
+          styleCode,
+          message: error instanceof Error ? error.message : '删除失败',
+        });
+      }
+    }
+    return { deleted, deletedAssets, storageFailed, failed };
+  }
+
   async reviewAssetAi(
     userId: string,
     styleId: string,
@@ -837,36 +1120,60 @@ export class LibraryService {
       throw new BadRequestException('只有图片资料需要确认 AI 标签');
     }
     const analysis = normalizeImageAnalysis({
+      category: body.category,
+      gender: body.gender,
       tags: body.tags,
+      color: body.color,
       description: body.description,
     });
-    if (body.action === 'confirm' && !analysis.tags && !analysis.description) {
-      throw new BadRequestException('请至少保留一个标签或一段描述');
+    if (
+      body.action === 'confirm' &&
+      !analysis.category &&
+      !analysis.gender &&
+      !analysis.tags &&
+      !analysis.color &&
+      !analysis.description
+    ) {
+      throw new BadRequestException('请至少保留一个图片字段');
     }
     const confirmed: boolean = body.action === 'confirm';
+    const analysisSource: ImageAnalysisSource | '' = confirmed
+      ? body.analysisSource === 'manual'
+        ? 'manual'
+        : isImageAnalysisSource(asset.analysisSource) ? asset.analysisSource : 'ai'
+      : '';
     const [saved] = await this.db.update(garmentAsset).set({
+      aiCategory: confirmed ? analysis.category : '',
+      aiGender: confirmed ? analysis.gender : '',
+      aiColor: confirmed ? analysis.color : '',
       aiTags: confirmed ? analysis.tags : '',
       aiDescription: confirmed ? analysis.description : '',
-      aiStatus: confirmed ? 'ready' : 'failed',
+      aiStatus: confirmed ? 'ready' : 'ignored',
       aiIndexedAt: confirmed ? new Date() : null,
+      analysisSource,
       updatedAt: new Date(),
       updatedBy: userId,
     }).where(eq(garmentAsset.id, assetId)).returning();
-    if (confirmed) {
-      try {
+    try {
+      if (confirmed) {
         await this.imageAnalysis.confirmAssetAnalysis(
           userId,
           saved.id,
           saved.sha256,
           analysis,
         );
-      } catch (error) {
-        this.logger.warn(
-          `AI 复核记录更新失败 asset=${saved.id}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+      } else {
+        await this.imageAnalysis.ignoreAssetAnalysis(userId, saved.id);
       }
+    } catch (error) {
+      this.logger.warn(
+        `AI 复核记录更新失败 asset=${saved.id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+    if (confirmed && body.syncStyleFields !== false) {
+      await this.syncStyleFromAnalyses(userId, styleId, [analysis]);
     }
     await this.refreshStyleAiIndex(styleId);
     await this.workspace.record(
@@ -946,19 +1253,32 @@ export class LibraryService {
   }
 
   async stats(_userId: string): Promise<LibraryStats> {
-    const [{ styles }] = await this.db.select({ styles: count() }).from(garmentStyle);
-    const [{ assets, bytes }] = await this.db.select({ assets: count(), bytes: sum(garmentAsset.bytes) })
-      .from(garmentAsset);
-    const counts = await this.db.select({ extension: garmentAsset.extension, storage: garmentAsset.storage, total: count() })
-      .from(garmentAsset).groupBy(garmentAsset.extension, garmentAsset.storage);
     const imageQuery = this.db.select({ id: garmentAsset.id }).from(garmentAsset).where(and(
       eq(garmentAsset.styleId, garmentStyle.id), eq(garmentAsset.storage, 'app'), or(...['garment','design','detail','print','embroidery','other'].map((kind) => eq(garmentAsset.kind,kind))),
       or(...IMAGE_EXTENSIONS.map((ext: string) => eq(garmentAsset.extension, ext))),
     ));
-    const [{ withoutImages }] = await this.db.select({ withoutImages: count() }).from(garmentStyle)
-      .where(notExists(imageQuery));
+    const [styleCounts, assetTotals, counts, withoutRows] = await Promise.all([
+      this.db.select({ status: garmentStyle.status, total: count() })
+        .from(garmentStyle).groupBy(garmentStyle.status),
+      this.db.select({ assets: count(), bytes: sum(garmentAsset.bytes) })
+        .from(garmentAsset),
+      this.db.select({ extension: garmentAsset.extension, storage: garmentAsset.storage, total: count() })
+        .from(garmentAsset).groupBy(garmentAsset.extension, garmentAsset.storage),
+      this.db.select({ withoutImages: count() }).from(garmentStyle)
+        .where(and(ne(garmentStyle.status, 'archived'), notExists(imageQuery))),
+    ]);
+    const styles = styleCounts.reduce((total, row) => total + row.total, 0);
+    const archivedStyles = styleCounts
+      .filter((row) => row.status === 'archived')
+      .reduce((total, row) => total + row.total, 0);
+    const [{ assets, bytes }] = assetTotals;
+    const [{ withoutImages }] = withoutRows;
+    const urlHealth = this.assetUrls.health();
     return {
-      styles, assets, bytes: Number(bytes || 0), withoutImages,
+      styles, activeStyles: styles - archivedStyles, archivedStyles,
+      assets, bytes: Number(bytes || 0), withoutImages,
+      assetUrlFailures: urlHealth.failures,
+      assetUrlLastFailureAt: urlHealth.lastFailureAt,
       images: counts.filter((r) => IMAGE_EXTENSIONS.includes(r.extension)).reduce((n: number, r) => n + r.total, 0),
       patterns: counts.filter((r) => ['dxf','prj','plt'].includes(r.extension)).reduce((n: number, r) => n + r.total, 0),
       driveFiles: counts.filter((r) => r.storage === 'drive').reduce((n: number, r) => n + r.total, 0),

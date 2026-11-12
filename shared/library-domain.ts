@@ -81,6 +81,17 @@ export function inSystemCollection(category: string, id: string): boolean {
   if(id==='bottoms')return BOTTOM_CATEGORIES.includes(category);
   return !TOP_CATEGORIES.includes(category)&&!BOTTOM_CATEGORIES.includes(category);
 }
+export function isOwnedUploadPath(userId: string, filePath: string): boolean {
+  if (!userId || !filePath) return false;
+  const normalized: string = filePath.replace(/^\/+/u, '');
+  const prefix: string = `library/${userId}/`;
+  if (!normalized.startsWith(prefix)) return false;
+  if (normalized.includes('\\') || normalized.includes('\0')) return false;
+  const rest: string = normalized.slice(prefix.length);
+  return !!rest && !rest.split('/').some(
+    (segment: string) => !segment || segment === '.' || segment === '..',
+  );
+}
 export function csvCell(value: string): string {
   const safe=/^(?:[\t\r]|\s*[=+@\-])/u.test(value) ? "'"+value : value;
   return '"'+safe.replace(/"/gu,'""')+'"';

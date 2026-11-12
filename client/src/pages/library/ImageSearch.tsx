@@ -4,7 +4,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { CATEGORIES } from '@shared/api.interface';
+import { CATEGORIES, LIBRARY_PAGE_SIZE } from '@shared/api.interface';
 import type {
   GarmentStyle, ImageAnalysisResponse, LibraryQuery,
 } from '@shared/api.interface';
@@ -38,7 +38,7 @@ const ImageSearch: React.FC = () => {
   const results = useLibrary({
     ...search,
     matchMode: 'ranked',
-    pageSize: 24,
+    pageSize: LIBRARY_PAGE_SIZE,
   });
   const tagList: string[] = splitTagText(tags);
 

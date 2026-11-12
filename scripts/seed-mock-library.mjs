@@ -12,7 +12,7 @@ const workDir = path.join(projectRoot, 'tmp', 'mock-library-v2');
 const imageDir = path.join(workDir, 'candidates');
 const pdfDir = path.join(workDir, 'pdf');
 const htmlDir = path.join(workDir, 'html');
-const appId = process.env.MIAODA_APP_ID || 'app_17h3ncd91fn';
+const appId = process.env.MIAODA_APP_ID || 'app_17hgha7vgmc';
 const larkRun = path.join(process.env.APPDATA || '', 'npm', 'node_modules', '@larksuite', 'cli', 'scripts', 'run.js');
 const edgePath = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 

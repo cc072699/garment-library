@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const spawn = require('cross-spawn');
 const fs = require('node:fs');
 
 const cwd = process.cwd();
@@ -15,11 +15,14 @@ function runCommand(command, args) {
     const child = spawn(command, args, {
       cwd,
       stdio: 'inherit',
-      shell: false,
+      windowsHide: true,
     });
 
-    child.on('close', (code) => resolve(code || 0));
-    child.on('error', () => resolve(1));
+    child.on('close', (code) => resolve(code ?? 1));
+    child.on('error', (error) => {
+      console.error(`[lint] Failed to start ${command}: ${error.message}`);
+      resolve(1);
+    });
   });
 }
 

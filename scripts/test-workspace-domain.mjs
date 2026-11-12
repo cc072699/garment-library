@@ -6,7 +6,7 @@ const source=await readFile(new URL('../shared/library-domain.ts',import.meta.ur
 const output=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {
  assetFlags,completenessLabel,csvCell,inferAssetKind,inSystemCollection,isMockRecord,
- missingKinds,styleUsageLabel,collectionFilterEntries,matchesCollection,
+ isOwnedUploadPath,missingKinds,styleUsageLabel,collectionFilterEntries,matchesCollection,
 }=await import('data:text/javascript;base64,'+Buffer.from(output).toString('base64'));
 
 test('completeness follows the configured documents and never requires a generated pattern image',()=>{
@@ -34,6 +34,17 @@ test('mock records are recognizable by code, tag or explicit marker',()=>{
  assert.equal(isMockRecord({code:'HL-001',tags:'男装,MOCK,衬衫'}),true);
  assert.equal(isMockRecord({code:'HL-002',notes:'[MOCK] 非生产数据'}),true);
  assert.equal(isMockRecord({code:'HL-SAMPLE-123',name:'123背心',tags:'真实样例'}),false);
+});
+test('upload paths must stay inside the current user directory',()=>{
+ assert.equal(isOwnedUploadPath('u1','library/u1/a/b.jpg'),true);
+ assert.equal(isOwnedUploadPath('u1','/library/u1/a/b.jpg'),true);
+ assert.equal(isOwnedUploadPath('u1','library/u2/a/b.jpg'),false);
+ assert.equal(isOwnedUploadPath('u1','library/u1/../u2/b.jpg'),false);
+ assert.equal(isOwnedUploadPath('u1','library/u1/a\\b.jpg'),false);
+ assert.equal(isOwnedUploadPath('u1','library/u1/'),false);
+ assert.equal(isOwnedUploadPath('u1','library/u1//b.jpg'),false);
+ assert.equal(isOwnedUploadPath('u1','library/u1/./b.jpg'),false);
+ assert.equal(isOwnedUploadPath('', 'library/u1/a.jpg'),false);
 });
 test('CSV export escapes formulas, quotation marks and embedded line breaks',()=>{
  assert.equal(csvCell('=1+1'),'"\'=1+1"');

@@ -2,7 +2,10 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, ValidateNested, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
 } from 'class-validator';
-import { ASSET_KINDS, STORAGE_KINDS, STYLE_STATUSES, REQUIRED_KINDS, DATA_KINDS } from '@shared/api.interface';
+import {
+  ASSET_KINDS, DATA_KINDS, IMAGE_ANALYSIS_SOURCES, LIBRARY_MAX_PAGE_SIZE, REQUIRED_KINDS, STORAGE_KINDS,
+  STYLE_STATUSES,
+} from '@shared/api.interface';
 import type {
   AiReviewInput, AssetBatchInput, AssetInput, CoverInput, DxfPreview,
   ImageAnalysis, LibraryQuery, StyleInput,
@@ -62,7 +65,9 @@ export class ListDto implements LibraryQuery {
   @IsOptional() @IsString() @IsIn(['yes', 'no']) hasImage?: string;
   @IsOptional() @IsIn(['updated', 'code', 'created']) sort?: 'updated' | 'code' | 'created';
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(48) pageSize?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1)
+  @Max(LIBRARY_MAX_PAGE_SIZE, { message: `每页最多 ${LIBRARY_MAX_PAGE_SIZE} 条` })
+  pageSize?: number;
 }
 export class AssetDto implements AssetInput {
   @IsString() @IsNotEmpty() @MaxLength(255) name!: string;
@@ -77,11 +82,15 @@ export class AssetDto implements AssetInput {
   @IsString() @MaxLength(2000) driveUrl!: string;
   @IsString() @IsNotEmpty() @MaxLength(100) version!: string;
   @IsString() @MaxLength(2000) notes!: string;
-  @IsString() @MaxLength(64) sha256!: string;
+  @IsString() @MaxLength(64)
+  @Matches(/^(?:[a-f0-9]{64})?$/iu, { message: '文件哈希格式不正确' })
+  sha256!: string;
   @IsOptional() @IsObject() preview!: DxfPreview | null;
   @IsString() @MaxLength(2000) previewError!: string;
   @IsOptional() @IsUUID() relatedAssetId?: string | null;
   @IsOptional() @IsObject() aiAnalysis?: ImageAnalysis | null;
+  @IsOptional() @IsIn(['', ...IMAGE_ANALYSIS_SOURCES]) analysisSource?: 'ai' | 'manual' | '';
+  @IsOptional() @IsBoolean() syncStyleFields?: boolean;
 }
 export class AssetBatchDto implements AssetBatchInput {
   @IsArray()
@@ -90,6 +99,14 @@ export class AssetBatchDto implements AssetBatchInput {
   @ValidateNested({ each: true })
   @Type(() => AssetDto)
   items!: AssetDto[];
+}
+export class DiscardUploadsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(2000, { each: true })
+  filePaths!: string[];
 }
 export class AiReviewDto implements AiReviewInput {
   @IsString()
@@ -101,8 +118,28 @@ export class AiReviewDto implements AiReviewInput {
   tags!: string;
 
   @IsString()
+  @MaxLength(100)
+  category!: string;
+
+  @IsString()
+  @MaxLength(100)
+  gender!: string;
+
+  @IsString()
+  @MaxLength(200)
+  color!: string;
+
+  @IsString()
   @MaxLength(500)
   description!: string;
+
+  @IsOptional()
+  @IsIn(IMAGE_ANALYSIS_SOURCES)
+  analysisSource?: 'ai' | 'manual';
+
+  @IsOptional()
+  @IsBoolean()
+  syncStyleFields?: boolean;
 }
 export class CoverDto implements CoverInput {
   @IsUUID() assetId!: string;
@@ -126,6 +163,9 @@ export class CollectionDto {
 export class BatchDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all',{each:true}) ids!: string[];
   @IsIn(['draft','archived']) status!: 'draft'|'archived';
+}
+export class BatchDeleteDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all',{each:true}) ids!: string[];
 }
 export class ActivityQueryDto {
   @IsOptional() @IsUUID() styleId?: string;

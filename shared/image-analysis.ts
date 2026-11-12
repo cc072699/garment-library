@@ -1,6 +1,30 @@
-import type { ImageAnalysis } from './api.interface';
+import type { ImageAnalysis, StyleInput } from './api.interface';
 
-export const IMAGE_ANALYSIS_PROMPT_VERSION = 'garment-image-tags-v2';
+export const IMAGE_ANALYSIS_PROMPT_VERSION = 'garment-image-tags-v3';
+
+// Only observable fields may be auto-filled. Identity and production facts never enter this mapping.
+export function imageStylePatch(
+  analysis: ImageAnalysis,
+  current: Partial<StyleInput>,
+  previous: Partial<StyleInput> = {},
+): Partial<StyleInput> {
+  const patch: Partial<StyleInput> = {};
+  for (const key of ['name', 'category', 'gender', 'color', 'tags', 'garmentType', 'silhouette'] as const) {
+    const value = analysis[key];
+    if (!value) continue;
+    if (!current[key] || current[key] === '其他' || current[key] === '未分类' ||
+      (previous[key] !== undefined && current[key] === previous[key])) patch[key] = value;
+  }
+  return patch;
+}
+
+export function imageAnalysisAdvice(analysis: ImageAnalysis): string {
+  return [
+    analysis.seasonSuggestion && `适穿季节建议（待核）：${analysis.seasonSuggestion}`,
+    analysis.materialAppearance && `面料观感（待核）：${analysis.materialAppearance}`,
+    analysis.uncertainties && `识图待核：${analysis.uncertainties}`,
+  ].filter(Boolean).join('\n');
+}
 
 const TAG_ALIASES: Record<string, string> = {
   'V字领': 'V领',
@@ -103,7 +127,7 @@ export function normalizeSearchText(value: string | null | undefined): string {
 export function normalizeTags(value: string | null | undefined): string {
   return [...new Set(
     splitTagText(value).map(normalizeTag).filter(Boolean),
-  )].slice(0, 12).join(',');
+  )].slice(0, 20).join(',');
 }
 
 export function mergeTags(...values: Array<string | null | undefined>): string {
@@ -114,11 +138,17 @@ export function mergeTags(...values: Array<string | null | undefined>): string {
       if (normalized && !unique.includes(normalized)) unique.push(normalized);
     }
   }
-  return unique.slice(0, 12).join(',');
+  return unique.slice(0, 20).join(',');
 }
 
 export function normalizeImageAnalysis(value: Partial<ImageAnalysis> | null | undefined): ImageAnalysis {
   return {
+    name: String(value?.name || '').trim().slice(0, 200),
+    garmentType: String(value?.garmentType || '').trim().slice(0, 120),
+    silhouette: String(value?.silhouette || '').trim().slice(0, 120),
+    seasonSuggestion: String(value?.seasonSuggestion || '').trim().slice(0, 100),
+    materialAppearance: String(value?.materialAppearance || '').trim().slice(0, 200),
+    uncertainties: String(value?.uncertainties || '').trim().slice(0, 300),
     category: String(value?.category || '').trim().slice(0, 40),
     gender: String(value?.gender || '').trim().slice(0, 40),
     tags: normalizeTags(value?.tags),

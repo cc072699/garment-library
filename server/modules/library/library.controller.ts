@@ -1,5 +1,5 @@
 import { WorkspaceService } from './workspace.service';
-import { SettingsDto, CollectionDto, BatchDto, ActivityQueryDto } from './library.dto';
+import { SettingsDto, CollectionDto, BatchDto, BatchDeleteDto, ActivityQueryDto } from './library.dto';
 import {
   Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post,
   Put, Query, Req, UnauthorizedException,
@@ -7,8 +7,8 @@ import {
 import { NeedLogin } from '@lark-apaas/fullstack-nestjs-core';
 import type { Request } from 'express';
 import {
-  AiReviewDto, AssetBatchDto, AssetDto, AssetEditDto, ErpImportDto, CoverDto,
-  ImageAnalysisDto, ListDto, StyleDto,
+  AiReviewDto, AssetBatchDto, AssetDto, AssetEditDto, DiscardUploadsDto,
+  ErpImportDto, CoverDto, ImageAnalysisDto, ListDto, StyleDto,
 } from './library.dto';
 import { LibraryService } from './library.service';
 import { ImageAnalysisService } from './image-analysis.service';
@@ -40,6 +40,9 @@ export class LibraryController {
   activities(@Req() req:Request,@Query() query:ActivityQueryDto){return this.workspace.activities(this.user(req),query);}
   @Post('batch')
   batch(@Req() req:Request,@Body() body:BatchDto){return this.library.batch(this.user(req),body);}
+  @Post('batch-delete')
+  @HttpCode(200)
+  batchDelete(@Req() req:Request,@Body() body:BatchDeleteDto){return this.library.deleteStyles(this.user(req),body.ids);}
 
   @Get('config')
   config(@Req() req: Request) { return this.library.config(this.user(req)); }
@@ -70,6 +73,12 @@ export class LibraryController {
 
   @Get('stats')
   stats(@Req() req: Request) { return this.library.stats(this.user(req)); }
+
+  @Post('uploads/discard')
+  @HttpCode(200)
+  discardUploads(@Req() req: Request, @Body() body: DiscardUploadsDto) {
+    return this.library.discardUploads(this.user(req), body.filePaths);
+  }
 
   @Get('styles')
   list(@Req() req: Request, @Query() query: ListDto) {
@@ -127,6 +136,11 @@ export class LibraryController {
     @Param('assetId', ParseUUIDPipe) assetId: string,
   ) {
     return this.library.deleteAsset(this.user(req), id, assetId);
+  }
+
+  @Delete('styles/:id')
+  deleteStyle(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    return this.library.deleteStyle(this.user(req), id);
   }
 
   @Put('styles/:id/assets/:assetId/ai-review')

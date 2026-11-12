@@ -234,6 +234,10 @@ export const garmentAsset = pgTable("garment_asset", {
   aiStatus: varchar("ai_status", { length: 30 }).notNull().default('pending'),
   aiIndexedAt: customTimestamptz("ai_indexed_at", { precision: 6 }),
   relatedAssetId: uuid("related_asset_id"),
+  aiCategory: varchar("ai_category", { length: 100 }).notNull(),
+  aiGender: varchar("ai_gender", { length: 100 }).notNull(),
+  aiColor: varchar("ai_color", { length: 200 }).notNull(),
+  analysisSource: varchar("analysis_source", { length: 30 }).notNull(),
   // System field: Creation time (auto-filled, do not modify)
   createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
   // System field: Creator (auto-filled, do not modify)

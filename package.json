@@ -73,6 +73,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "concurrently": "^9.2.1",
+    "cross-spawn": "^7.0.6",
     "date-fns": "^4.1.0",
     "echarts": "^6.1.0",
     "echarts-for-react": "~3.0.2",
@@ -112,8 +113,8 @@
     "zod": "^4.3.6"
   },
   "engines": {
-    "node": "\u003e=22.0.0",
-    "npm": "\u003e=10.0.0"
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
   },
   "flags": {
     "customToaster": true,
@@ -133,7 +134,7 @@
   "scripts": {
     "build": "./scripts/build.sh",
     "build:client": "NODE_ENV=production vite build --config vite.config.ts",
-    "build:prod": "npm run build:server \u0026\u0026 npm run build:client",
+    "build:prod": "npm run build:server && npm run build:client",
     "build:server": "NODE_ENV=production nest build",
     "dev": "./scripts/dev.sh",
     "dev:client": "NODE_ENV=development vite --config vite.config.ts",

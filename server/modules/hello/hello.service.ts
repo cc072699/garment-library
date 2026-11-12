@@ -20,7 +20,7 @@
 //         .where(and(...conditions))
 //         .orderBy(desc(record.speakDate))
 //         .limit(limit);
-  
+
 //       return results;
 //     } catch (error) {
 //       this.logger.error('获取最近记录失败', error);

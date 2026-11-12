@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DRIZZLE_DATABASE, type PostgresJsDatabase } from '@lark-apaas/fullstack-nestjs-core';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ne } from 'drizzle-orm';
 import { garmentActivity, garmentAsset, garmentCollection, garmentLibrarySettings, garmentStyle } from '@server/database/schema';
 import { REQUIRED_KINDS, isDataKind } from '@shared/api.interface';
 import type { ActivityList, ActivityQuery, CollectionInput, LibraryCollection, LibrarySettings, RequiredKind, WorkspaceOverview } from '@shared/api.interface';
@@ -51,19 +51,20 @@ export class WorkspaceService {
   async activities(userId:string,query:ActivityQuery):Promise<ActivityList>{
     if(query.styleId){const [style]=await this.db.select({id:garmentStyle.id}).from(garmentStyle).where(eq(garmentStyle.id,query.styleId)).limit(1);if(!style)throw new NotFoundException('款式不存在');}
     const page=query.page||1;
-    const rows=await this.db.select({id:garmentActivity.id,styleId:garmentActivity.styleId,styleCode:garmentStyle.code,action:garmentActivity.action,message:garmentActivity.message,createdAt:garmentActivity.createdAt})
+    const rows=await this.db.select({id:garmentActivity.id,styleId:garmentActivity.styleId,styleCode:garmentStyle.code,action:garmentActivity.action,message:garmentActivity.message,createdBy:garmentActivity.createdBy,createdAt:garmentActivity.createdAt})
       .from(garmentActivity).leftJoin(garmentStyle,eq(garmentActivity.styleId,garmentStyle.id))
       .where(query.styleId?eq(garmentActivity.styleId,query.styleId):undefined).orderBy(desc(garmentActivity.createdAt),desc(garmentActivity.id)).limit(31).offset((page-1)*30);
-    return {items:rows.slice(0,30).map((r)=>({...r,styleCode:r.styleCode||'',createdAt:r.createdAt.toISOString()})),hasMore:rows.length>30,page};
+    return {items:rows.slice(0,30).map((r)=>({...r,styleCode:r.styleCode||'',createdBy:r.createdBy||'',createdAt:r.createdAt.toISOString()})),hasMore:rows.length>30,page};
   }
   async overview(userId:string):Promise<WorkspaceOverview>{
-    const [settings,styles,assets,collections]=await Promise.all([
+    const [settings,styles,assets,collections,archivedRows]=await Promise.all([
       this.settings(userId),
-      this.db.select({id:garmentStyle.id,category:garmentStyle.category,brand:garmentStyle.brand,season:garmentStyle.season,gender:garmentStyle.gender,dataKind:garmentStyle.dataKind,importBatch:garmentStyle.importBatch,status:garmentStyle.status,coverAssetId:garmentStyle.coverAssetId,updatedAt:garmentStyle.updatedAt}).from(garmentStyle).orderBy(desc(garmentStyle.updatedAt)),
-      this.db.select({id:garmentAsset.id,styleId:garmentAsset.styleId,kind:garmentAsset.kind,extension:garmentAsset.extension,storage:garmentAsset.storage,filePath:garmentAsset.filePath,bucketId:garmentAsset.bucketId}).from(garmentAsset).orderBy(desc(garmentAsset.createdAt)),
+      this.db.select({id:garmentStyle.id,category:garmentStyle.category,brand:garmentStyle.brand,season:garmentStyle.season,gender:garmentStyle.gender,dataKind:garmentStyle.dataKind,importBatch:garmentStyle.importBatch,status:garmentStyle.status,coverAssetId:garmentStyle.coverAssetId,updatedAt:garmentStyle.updatedAt}).from(garmentStyle).where(ne(garmentStyle.status,'archived')).orderBy(desc(garmentStyle.updatedAt)),
+      this.db.select({id:garmentAsset.id,styleId:garmentAsset.styleId,kind:garmentAsset.kind,extension:garmentAsset.extension,storage:garmentAsset.storage,filePath:garmentAsset.filePath,bucketId:garmentAsset.bucketId}).from(garmentAsset).innerJoin(garmentStyle,eq(garmentAsset.styleId,garmentStyle.id)).where(ne(garmentStyle.status,'archived')).orderBy(desc(garmentAsset.createdAt)),
       this.db.select().from(garmentCollection).orderBy(desc(garmentCollection.createdAt)),
+      this.db.select({total:count()}).from(garmentStyle).where(eq(garmentStyle.status,'archived')),
     ]);
-    const active=styles.filter((s)=>s.status!=='archived');
+    const active=styles;
     const byStyle=new Map<string,typeof assets>();
     for(const asset of assets){const values=byStyle.get(asset.styleId)||[];values.push(asset);byStyle.set(asset.styleId,values);}
     const complete=active.filter((s)=>!missingKinds(byStyle.get(s.id)||[],settings.requiredKinds).length).length;
@@ -82,6 +83,6 @@ export class WorkspaceService {
       if(cover){try{coverUrl=await this.assetUrls.resolve(cover.bucketId,cover.filePath,3600);}catch(e){this.logger.warn(`资料集封面暂不可用：${String(e)}`);}}
       return {...c,dataKind:isDataKind(c.dataKind || '') ? c.dataKind as LibraryCollection['dataKind'] : '',importBatch:c.importBatch||'',count:matches.length,coverUrl};
     }));
-    return {settings,totals:{styles:active.length,images:visibleAssets.filter((a)=>IMAGE_EXTENSIONS.includes(a.extension)).length,prj:visibleAssets.filter((a)=>a.extension==='prj').length,complete,incomplete:active.length-complete,archived:styles.length-active.length},collections:[...results.filter((c)=>!c.system),...results.filter((c)=>c.system)],updatedAt:styles[0]?.updatedAt.toISOString()||null};
+    return {settings,totals:{styles:active.length,images:visibleAssets.filter((a)=>IMAGE_EXTENSIONS.includes(a.extension)).length,prj:visibleAssets.filter((a)=>a.extension==='prj').length,complete,incomplete:active.length-complete,archived:archivedRows[0]?.total||0},collections:[...results.filter((c)=>!c.system),...results.filter((c)=>c.system)],updatedAt:styles[0]?.updatedAt.toISOString()||null};
   }
 }

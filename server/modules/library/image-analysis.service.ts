@@ -75,6 +75,7 @@ export class ImageAnalysisService {
         eq(garmentAiJob.capabilityId, 'garment-image-tags'),
         eq(garmentAiJob.promptVersion, IMAGE_ANALYSIS_PROMPT_VERSION),
         inArray(garmentAiJob.status, ['success', 'confirmed']),
+        isNull(garmentAiJob.assetId),
       ))
       .orderBy(desc(garmentAiJob.createdAt))
       .limit(1);
@@ -134,25 +135,6 @@ export class ImageAnalysisService {
     if (!sourceSha256) return;
     try {
       const hash: string = this.validateHash(sourceSha256);
-      const [existing] = await this.db.select({ id: garmentAiJob.id })
-        .from(garmentAiJob)
-        .where(and(
-          eq(garmentAiJob.sourceSha256, hash),
-          eq(garmentAiJob.capabilityId, 'garment-image-tags'),
-          eq(garmentAiJob.promptVersion, IMAGE_ANALYSIS_PROMPT_VERSION),
-          inArray(garmentAiJob.status, ['success', 'confirmed']),
-          isNull(garmentAiJob.assetId),
-        ))
-        .orderBy(desc(garmentAiJob.createdAt))
-        .limit(1);
-      if (existing) {
-        await this.db.update(garmentAiJob).set({
-          assetId,
-          updatedAt: new Date(),
-          updatedBy: userId,
-        }).where(eq(garmentAiJob.id, existing.id));
-        return;
-      }
       await this.db.insert(garmentAiJob).values({
         assetId,
         sourceSha256: hash,

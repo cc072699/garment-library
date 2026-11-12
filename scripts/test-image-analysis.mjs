@@ -9,7 +9,7 @@ const js = ts.transpileModule(source, {
 }).outputText;
 const {
   calculateSearchRelevance, categoryExactSearchTerms, categorySearchTerms, matchCategoryLevel,
-  normalizeImageAnalysis, normalizeTags, mergeTags, splitTagText, tagSearchTerms,
+  normalizeImageAnalysis, normalizeTags, mergeTags, splitTagText, tagSearchTerms, imageStylePatch, imageAnalysisAdvice,
 } = await import(
   'data:text/javascript;base64,' + Buffer.from(js).toString('base64')
 );
@@ -98,4 +98,26 @@ test('related categories and descriptive aliases remain low-confidence recall', 
   });
   assert.deepEqual(descriptive.descriptiveTags, ['U领']);
   assert.deepEqual(descriptive.matchReasons, ['描述相关：U领']);
+});
+
+
+test('rich analysis fills visible fields but never production facts', () => {
+  const analysis = normalizeImageAnalysis({name:'White shirt',category:'衬衫',gender:'中性',color:'白色',tags:'翻领,短袖',garmentType:'短袖衬衫',silhouette:'宽松',seasonSuggestion:'夏',materialAppearance:'纹理待核',uncertainties:'背面不可见',code:'FAKE',material:'100% cotton'});
+  const patch = imageStylePatch(analysis, {category:'其他',gender:'未分类',name:'人工名称',color:'人工配色'});
+  assert.equal(patch.name,undefined);
+  assert.equal(patch.color,undefined);
+  assert.equal(patch.category,'衬衫');
+  assert.equal(patch.garmentType,'短袖衬衫');
+  for (const key of ['code','brand','season','material','baseSize','sizes','erpSource']) assert.equal(patch[key],undefined);
+  assert.match(imageAnalysisAdvice(analysis), /待核/);
+});
+
+test('reanalysis replaces AI values while preserving subsequent manual edits', () => {
+  const patch = imageStylePatch({name:'New',category:'衬衫',gender:'中性',tags:'短袖',color:'白'}, {name:'Old',color:'人工色'}, {name:'Old',color:'灰'});
+  assert.equal(patch.name,'New');
+  assert.equal(patch.color,undefined);
+});
+
+test('detailed labels retain up to twenty unique visible features', () => {
+  assert.equal(normalizeTags(Array.from({length:25},(_,i)=>`特征${i}`).join(',')).split(',').length,20);
 });

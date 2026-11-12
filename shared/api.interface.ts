@@ -128,6 +128,8 @@ export interface LibraryStats {
 }
 export interface LibraryConfig { bucketId: string; uploadPrefix: string }
 export interface ImageAnalysis {
+  name?: string; garmentType?: string; silhouette?: string;
+  seasonSuggestion?: string; materialAppearance?: string; uncertainties?: string;
   category: string; gender: string; tags: string; color: string; description: string;
 }
 export interface ImageAnalysisResponse {

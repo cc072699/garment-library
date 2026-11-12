@@ -217,6 +217,9 @@ async function analyzeAndSaveImage(
         ? String(Reflect.get(output, key))
         : '';
     const analysis: ImageAnalysis = normalizeImageAnalysis({
+      name: read('name'), garmentType: read('garmentType'), silhouette: read('silhouette'),
+      seasonSuggestion: read('seasonSuggestion'), materialAppearance: read('materialAppearance'),
+      uncertainties: read('uncertainties'),
       category: read('category'),
       gender: read('gender'),
       tags: read('tags'),

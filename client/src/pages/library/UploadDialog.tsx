@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertCircle, CheckCircle2, File as FileIcon, FileUp, ImagePlus,
-  Link2, Loader2, Trash2,
+  Link2, Loader2, PenLine, Sparkles, Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -11,11 +11,13 @@ import type {
   AssetInput, AssetKind, GarmentAsset,
 } from '@shared/api.interface';
 import { inferAssetKind } from '@shared/library-domain';
+import { normalizeImageAnalysis } from '@shared/image-analysis';
 import {
   analyzeImage, discardUploads, prepareUpload, useStyleMutations,
 } from '@client/src/api/library';
 import { getApiErrorMessage } from '@client/src/lib/api-error';
 import { Button } from '@client/src/components/ui/button';
+import { Checkbox } from '@client/src/components/ui/checkbox';
 import { Input } from '@client/src/components/ui/input';
 import { Textarea } from '@client/src/components/ui/textarea';
 import {
@@ -43,6 +45,13 @@ interface UploadDraft {
   version: string;
   notes: string;
   relatedAssetId: string;
+  analysisMode: 'ai' | 'manual';
+  manualCategory: string;
+  manualGender: string;
+  manualTags: string;
+  manualColor: string;
+  manualDescription: string;
+  syncStyleFields: boolean;
 }
 
 interface Outcome {
@@ -75,6 +84,10 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
   const patternAssets = existingAssets.filter((asset) =>
     asset.extension === 'prj' || asset.kind === 'pattern',
   );
+  const canAnalyzeDraft = (draft: UploadDraft): boolean => {
+    const extension = draft.file.name.split('.').pop()?.toLowerCase() || '';
+    return isImage(extension) && !['pattern_preview', 'size_sheet'].includes(draft.kind);
+  };
 
   const updateDraft = (key: string, patch: Partial<UploadDraft>) => {
     setDrafts((values: UploadDraft[]) => values.map((item) =>
@@ -94,6 +107,13 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
       version: 'V1',
       notes: '',
       relatedAssetId: '',
+      analysisMode: 'ai',
+      manualCategory: '',
+      manualGender: '',
+      manualTags: '',
+      manualColor: '',
+      manualDescription: '',
+      syncStyleFields: true,
     }));
     setDrafts((values: UploadDraft[]) => [...values, ...additions]);
     setOutcomes([]);
@@ -119,16 +139,32 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
     const prepared = await prepareUpload(draft.file);
     let aiAnalysis: AssetInput['aiAnalysis'] = null;
     let aiNote = '';
-    if (
-      isImage(prepared.extension) &&
-      !['pattern_preview', 'size_sheet'].includes(draft.kind)
-    ) {
-      try {
-        const response = await analyzeImage(draft.file);
-        aiAnalysis = response.analysis;
-        aiNote = response.cached ? '，已复用识图缓存' : '，AI 标签待确认';
-      } catch {
-        aiNote = '，AI 识别未完成';
+    let analysisSource: AssetInput['analysisSource'] = '';
+    if (canAnalyzeDraft(draft)) {
+      if (draft.analysisMode === 'manual') {
+        aiAnalysis = normalizeImageAnalysis({
+          category: draft.manualCategory,
+          gender: draft.manualGender,
+          tags: draft.manualTags,
+          color: draft.manualColor,
+          description: draft.manualDescription,
+        });
+        if (!aiAnalysis.category && !aiAnalysis.gender && !aiAnalysis.tags &&
+          !aiAnalysis.color && !aiAnalysis.description) {
+          throw new Error('人工标注至少填写品类、适用分类、标签、主色或描述中的一项');
+        }
+        analysisSource = 'manual';
+        aiNote = '，人工标注已加入检索';
+      } else {
+        analysisSource = 'ai';
+        try {
+          const response = await analyzeImage(draft.file);
+          aiAnalysis = response.analysis;
+          aiNote = response.cached ? '，已复用识图缓存' : '，AI 标签待确认';
+        } catch {
+          analysisSource = '';
+          aiNote = '，AI 识别未完成，可在详情页重新识别';
+        }
       }
     }
     return {
@@ -145,6 +181,8 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
           ? draft.relatedAssetId || null
           : null,
         aiAnalysis,
+        analysisSource,
+        syncStyleFields: draft.syncStyleFields,
       },
     };
   };
@@ -306,7 +344,8 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
           <ImagePlus className="mb-3 size-7 text-primary" />
           <p className="text-sm font-medium">选择图片、PRJ、PDF 或工艺文件</p>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            每批最多 20 个文件，单个不超过 20MB。图片会自动识图，标签确认后才进入检索。
+            每批最多 20 个文件，单个不超过 20MB。图片可选择 AI 自动提取或人工填写字段；
+            AI 结果确认后进入检索，人工填写保存后直接进入检索。
           </p>
           <Input
             className="mt-4 bg-white"
@@ -396,6 +435,104 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({
                   </SelectContent>
                 </Select>
               </label>}
+              {canAnalyzeDraft(draft) && <div className="mt-3 rounded-md border border-primary/20 bg-primary/[0.025] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-medium">图片字段</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      自动提取后需人工确认；人工填写会直接进入检索。
+                    </p>
+                  </div>
+                  <Tabs
+                    value={draft.analysisMode}
+                    onValueChange={(value: string) => {
+                      if (value === 'ai' || value === 'manual') {
+                        updateDraft(draft.key, { analysisMode: value });
+                      }
+                    }}
+                  >
+                    <TabsList className="grid grid-cols-2">
+                      <TabsTrigger value="ai">
+                        <Sparkles className="mr-1.5 size-3.5" />AI 自动提取
+                      </TabsTrigger>
+                      <TabsTrigger value="manual">
+                        <PenLine className="mr-1.5 size-3.5" />人工填写
+                      </TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
+                {draft.analysisMode === 'manual' && <div className="mt-3 space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="grid gap-2 text-xs">
+                      品类
+                      <Input
+                        value={draft.manualCategory}
+                        maxLength={100}
+                        placeholder="例如 衬衫"
+                        onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                          updateDraft(draft.key, { manualCategory: event.target.value })}
+                      />
+                    </label>
+                    <label className="grid gap-2 text-xs">
+                      适用分类
+                      <Input
+                        value={draft.manualGender}
+                        maxLength={100}
+                        placeholder="例如 男装"
+                        onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                          updateDraft(draft.key, { manualGender: event.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
+                    <label className="grid gap-2 text-xs">
+                      标准标签
+                      <Input
+                        value={draft.manualTags}
+                        maxLength={2000}
+                        placeholder="例如 短袖,翻领,纯色"
+                        onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                          updateDraft(draft.key, { manualTags: event.target.value })}
+                      />
+                    </label>
+                    <label className="grid gap-2 text-xs">
+                      主色
+                      <Input
+                        value={draft.manualColor}
+                        maxLength={200}
+                        placeholder="例如 白色"
+                        onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                          updateDraft(draft.key, { manualColor: event.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <label className="grid gap-2 text-xs">
+                    图片描述
+                    <Textarea
+                      value={draft.manualDescription}
+                      rows={2}
+                      maxLength={500}
+                      placeholder="例如 白色短袖衬衫，常规版型，正面成衣图"
+                      onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) =>
+                        updateDraft(draft.key, { manualDescription: event.target.value })}
+                    />
+                  </label>
+                  <label className="flex items-start gap-2 text-xs">
+                    <Checkbox
+                      className="mt-0.5"
+                      checked={draft.syncStyleFields}
+                      onCheckedChange={(checked: boolean | 'indeterminate') =>
+                        updateDraft(draft.key, { syncStyleFields: checked === true })}
+                    />
+                    <span>
+                      同时回填款式档案中为空的品类、适用分类和主色
+                      <span className="mt-1 block text-muted-foreground">
+                        不覆盖员工已经填写的内容。
+                      </span>
+                    </span>
+                  </label>
+                </div>}
+              </div>}
               <details className="mt-3 rounded-md bg-muted/40 px-3 py-2">
                 <summary className="cursor-pointer text-xs text-muted-foreground">
                   单文件备注

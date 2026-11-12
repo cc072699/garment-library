@@ -3,7 +3,7 @@ import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, ValidateNested, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
 } from 'class-validator';
 import {
-  ASSET_KINDS, DATA_KINDS, LIBRARY_MAX_PAGE_SIZE, REQUIRED_KINDS, STORAGE_KINDS,
+  ASSET_KINDS, DATA_KINDS, IMAGE_ANALYSIS_SOURCES, LIBRARY_MAX_PAGE_SIZE, REQUIRED_KINDS, STORAGE_KINDS,
   STYLE_STATUSES,
 } from '@shared/api.interface';
 import type {
@@ -89,6 +89,8 @@ export class AssetDto implements AssetInput {
   @IsString() @MaxLength(2000) previewError!: string;
   @IsOptional() @IsUUID() relatedAssetId?: string | null;
   @IsOptional() @IsObject() aiAnalysis?: ImageAnalysis | null;
+  @IsOptional() @IsIn(['', ...IMAGE_ANALYSIS_SOURCES]) analysisSource?: 'ai' | 'manual' | '';
+  @IsOptional() @IsBoolean() syncStyleFields?: boolean;
 }
 export class AssetBatchDto implements AssetBatchInput {
   @IsArray()
@@ -116,8 +118,28 @@ export class AiReviewDto implements AiReviewInput {
   tags!: string;
 
   @IsString()
+  @MaxLength(100)
+  category!: string;
+
+  @IsString()
+  @MaxLength(100)
+  gender!: string;
+
+  @IsString()
+  @MaxLength(200)
+  color!: string;
+
+  @IsString()
   @MaxLength(500)
   description!: string;
+
+  @IsOptional()
+  @IsIn(IMAGE_ANALYSIS_SOURCES)
+  analysisSource?: 'ai' | 'manual';
+
+  @IsOptional()
+  @IsBoolean()
+  syncStyleFields?: boolean;
 }
 export class CoverDto implements CoverInput {
   @IsUUID() assetId!: string;

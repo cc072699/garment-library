@@ -8,6 +8,8 @@ export const STYLE_STATUSES = ['draft', 'ready', 'archived'] as const;
 export type StyleStatus = (typeof STYLE_STATUSES)[number];
 export const AI_INDEX_STATUSES = ['pending', 'processing', 'ready', 'failed', 'ignored'] as const;
 export type AiIndexStatus = (typeof AI_INDEX_STATUSES)[number];
+export const IMAGE_ANALYSIS_SOURCES = ['ai', 'manual'] as const;
+export type ImageAnalysisSource = (typeof IMAGE_ANALYSIS_SOURCES)[number];
 export const STYLE_STATUS_LABELS: Record<StyleStatus, string> = {
   draft: '使用中', ready: '使用中', archived: '已归档',
 };
@@ -27,6 +29,8 @@ export const isStorageKind = (v: string): v is StorageKind => (STORAGE_KINDS as 
 export const isStyleStatus = (v: string): v is StyleStatus => (STYLE_STATUSES as readonly string[]).includes(v);
 export const isAiIndexStatus = (v: string): v is AiIndexStatus =>
   (AI_INDEX_STATUSES as readonly string[]).includes(v);
+export const isImageAnalysisSource = (v: string): v is ImageAnalysisSource =>
+  (IMAGE_ANALYSIS_SOURCES as readonly string[]).includes(v);
 
 export interface DxfPoint { x: number; y: number }
 export interface DxfPath { layer: string; closed: boolean; points: DxfPoint[] }
@@ -65,10 +69,14 @@ export interface AssetInput {
   preview: DxfPreview | null; previewError: string;
   relatedAssetId?: string | null;
   aiAnalysis?: ImageAnalysis | null;
+  analysisSource?: ImageAnalysisSource | '';
+  syncStyleFields?: boolean;
 }
 export interface GarmentAsset extends AssetInput {
   id: string; styleId: string; url: string | null; urlStatus: AssetUrlStatus; createdAt: string;
+  aiCategory: string; aiGender: string; aiColor: string;
   aiTags: string; aiDescription: string; aiStatus: AiIndexStatus; aiIndexedAt: string | null;
+  analysisSource: ImageAnalysisSource | '';
 }
 export interface StyleDetail { style: GarmentStyle; assets: GarmentAsset[] }
 export interface LibraryQuery {
@@ -132,8 +140,13 @@ export interface ImageAnalysisInput {
 }
 export interface AiReviewInput {
   action: 'confirm' | 'clear';
+  category: string;
+  gender: string;
   tags: string;
+  color: string;
   description: string;
+  analysisSource?: ImageAnalysisSource;
+  syncStyleFields?: boolean;
 }
 export interface CoverInput { assetId: string }
 

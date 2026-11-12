@@ -184,11 +184,26 @@ export async function analyzeImage(
   file: File,
 ): Promise<ImageAnalysisResponse> {
   const sourceSha256: string = await fileSha256(file);
+  const cached = await loadCachedImageAnalysis(sourceSha256);
+  if (cached) return cached;
+  return analyzeAndSaveImage(file, sourceSha256);
+}
+
+export async function loadCachedImageAnalysis(
+  sourceSha256: string,
+): Promise<ImageAnalysisResponse | null> {
+  if (!/^[a-f0-9]{64}$/iu.test(sourceSha256)) return null;
   const cached = await request<ImageAnalysisResponse | null>(
     'GET',
     `${root}/ai-analysis/${sourceSha256}`,
   );
-  if (cached) return { ...cached, cached: true };
+  return cached ? { ...cached, cached: true } : null;
+}
+
+async function analyzeAndSaveImage(
+  file: File,
+  sourceSha256: string,
+): Promise<ImageAnalysisResponse> {
   const startedAt: number = performance.now();
   try {
     const output: unknown = await capabilityClient
@@ -218,6 +233,23 @@ export async function analyzeImage(
     logger.error('服装图片识别失败', error);
     throw error;
   }
+}
+
+export async function analyzeRegisteredImage(
+  asset: Pick<GarmentAsset, 'name' | 'url' | 'sha256' | 'mimeType'>,
+): Promise<ImageAnalysisResponse> {
+  if (asset.sha256) {
+    const cached = await loadCachedImageAnalysis(asset.sha256);
+    if (cached) return cached;
+  }
+  if (!asset.url) throw new Error('图片链接暂不可用，请刷新页面后重试');
+  const response = await fetch(asset.url);
+  if (!response.ok) throw new Error('图片读取失败，请刷新页面后重试');
+  const blob = await response.blob();
+  const file = new File([blob], asset.name, {
+    type: blob.type || asset.mimeType || 'application/octet-stream',
+  });
+  return analyzeImage(file);
 }
 
 export function useImageAnalysis() {

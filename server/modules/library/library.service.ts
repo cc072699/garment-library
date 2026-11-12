@@ -12,7 +12,7 @@ import { and, asc, count, desc, eq, exists, ilike, inArray, ne, not, notExists, 
 import { garmentActivity, garmentAsset, garmentStyle } from '@server/database/schema';
 import {
   REQUIRED_LABELS, isAiIndexStatus, isAssetKind, isStorageKind,
-  isStyleStatus, isDataKind, LIBRARY_MAX_PAGE_SIZE, LIBRARY_PAGE_SIZE,
+  isStyleStatus, isDataKind, isImageAnalysisSource, LIBRARY_MAX_PAGE_SIZE, LIBRARY_PAGE_SIZE,
 } from '@shared/api.interface';
 import type {
   RequiredKind, AiIndexStatus, AiReviewInput, AssetBatchInput,
@@ -20,7 +20,8 @@ import type {
   AssetEditInput, DiscardUploadsResult, ErpImportInput, ErpImportResult,
   StyleDeleteResult,
   BatchDeleteResult,
-  LibraryFacets, AssetInput, DxfPreview, GarmentAsset, GarmentStyle, LibraryConfig,
+  LibraryFacets, AssetInput, DxfPreview, GarmentAsset, GarmentStyle, ImageAnalysis,
+  ImageAnalysisSource, LibraryConfig,
   LibraryList, LibraryQuery, LibraryStats, StyleDetail, StyleInput,
 } from '@shared/api.interface';
 import { isDxfPreview } from '@shared/preview-validation';
@@ -44,6 +45,7 @@ const STYLE_ASSET_COLUMNS = { id: garmentAsset.id, styleId: garmentAsset.styleId
   extension: garmentAsset.extension, kind: garmentAsset.kind, storage: garmentAsset.storage,
   filePath: garmentAsset.filePath, bucketId: garmentAsset.bucketId, driveUrl: garmentAsset.driveUrl, version: garmentAsset.version };
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+const ANALYZABLE_IMAGE_KINDS = ['garment', 'design', 'detail', 'print', 'embroidery', 'other'];
 const FILE_EXTENSIONS = [...IMAGE_EXTENSIONS, 'pdf', 'dxf', 'prj', 'zip', 'ai', 'dst', 'pes', 'plt'];
 
 @Injectable()
@@ -156,10 +158,14 @@ export class LibraryService {
       version: row.version, notes: row.notes, sha256: row.sha256,
       preview: this.readPreview(row.previewJson), previewError: row.previewError,
       relatedAssetId: row.relatedAssetId,
+      aiCategory: row.aiCategory,
+      aiGender: row.aiGender,
+      aiColor: row.aiColor,
       aiTags: mergeTags(row.aiTags),
       aiDescription: row.aiDescription,
       aiStatus: isAiIndexStatus(row.aiStatus) ? row.aiStatus : 'pending',
       aiIndexedAt: row.aiIndexedAt?.toISOString() || null,
+      analysisSource: isImageAnalysisSource(row.analysisSource) ? row.analysisSource : '',
       url: link.url, urlStatus: link.status, createdAt: row.createdAt.toISOString(),
     };
   }
@@ -528,14 +534,16 @@ export class LibraryService {
     const assets = await this.db.select({
       kind: garmentAsset.kind,
       extension: garmentAsset.extension,
+      aiCategory: garmentAsset.aiCategory,
+      aiGender: garmentAsset.aiGender,
+      aiColor: garmentAsset.aiColor,
       aiTags: garmentAsset.aiTags,
       aiDescription: garmentAsset.aiDescription,
       aiStatus: garmentAsset.aiStatus,
     }).from(garmentAsset).where(eq(garmentAsset.styleId, styleId));
     const imageAssets = assets.filter((asset) =>
       IMAGE_EXTENSIONS.includes(asset.extension) &&
-      ['garment', 'design', 'detail', 'print', 'embroidery', 'other']
-        .includes(asset.kind),
+      ANALYZABLE_IMAGE_KINDS.includes(asset.kind),
     );
     const statuses: string[] = imageAssets.map((asset) => asset.aiStatus);
     const confirmed = imageAssets.filter((asset) => asset.aiStatus === 'ready');
@@ -548,9 +556,20 @@ export class LibraryService {
     } else if (imageAssets.length && statuses.every((value) => value === 'failed' || value === 'ignored')) {
       status = 'failed';
     }
-    const tags: string = mergeTags(...confirmed.map((asset) => asset.aiTags));
+    const tags: string = mergeTags(...confirmed.flatMap((asset) => [
+      asset.aiTags,
+      asset.aiCategory,
+      asset.aiGender,
+      asset.aiColor,
+    ]));
     const description: string = confirmed
-      .map((asset) => asset.aiDescription.trim())
+      .map((asset) => [
+        asset.aiCategory && `品类：${asset.aiCategory}`,
+        asset.aiGender && `适用：${asset.aiGender}`,
+        asset.aiColor && `主色：${asset.aiColor}`,
+        asset.aiDescription.trim(),
+        asset.aiTags && `标签：${asset.aiTags}`,
+      ].filter(Boolean).join('；'))
       .filter(Boolean)
       .slice(0, 3)
       .join('；')
@@ -560,6 +579,38 @@ export class LibraryService {
       aiDescription: description,
       aiIndexStatus: status,
       aiIndexedAt: status === 'ready' ? new Date() : null,
+    }).where(eq(garmentStyle.id, styleId));
+  }
+
+  private async syncStyleFromAnalyses(
+    userId: string,
+    styleId: string,
+    analyses: ImageAnalysis[],
+  ): Promise<void> {
+    const usable = analyses.filter((analysis) =>
+      analysis.category || analysis.gender || analysis.color,
+    );
+    if (!usable.length) return;
+    const style = await this.styleById(styleId);
+    const category = usable.find((analysis) => analysis.category)?.category;
+    const gender = usable.find((analysis) => analysis.gender)?.gender;
+    const color = usable.find((analysis) => analysis.color)?.color;
+    const nextCategory = category && (!style.category.trim() || style.category === '其他')
+      ? category : style.category;
+    const nextGender = gender && (!style.gender.trim() || style.gender === '未分类')
+      ? gender : style.gender;
+    const nextColor = color && !style.color.trim() ? color : style.color;
+    if (
+      nextCategory === style.category &&
+      nextGender === style.gender &&
+      nextColor === style.color
+    ) return;
+    await this.db.update(garmentStyle).set({
+      category: nextCategory,
+      gender: nextGender,
+      color: nextColor,
+      updatedAt: new Date(),
+      updatedBy: userId,
     }).where(eq(garmentStyle.id, styleId));
   }
 
@@ -602,6 +653,7 @@ export class LibraryService {
       refreshIndex?: boolean;
       styleExists?: boolean;
       touchStyle?: boolean;
+      syncStyleFields?: boolean;
     } = {},
   ): Promise<GarmentAsset> {
     const {
@@ -609,6 +661,7 @@ export class LibraryService {
       refreshIndex = true,
       styleExists = false,
       touchStyle = true,
+      syncStyleFields = true,
     } = options;
     if (!styleExists) await this.styleById(styleId);
     const name: string = body.name.trim();
@@ -678,12 +731,19 @@ export class LibraryService {
       )).limit(1);
       if (existing[0]) throw new ConflictException('该款式的此版本中已存在相同文件，请勿重复添加');
     }
-    const aiAnalysis = body.aiAnalysis && IMAGE_EXTENSIONS.includes(extension)
+    const aiAnalysis = body.aiAnalysis && IMAGE_EXTENSIONS.includes(extension) &&
+      ANALYZABLE_IMAGE_KINDS.includes(body.kind)
       ? normalizeImageAnalysis(body.aiAnalysis)
       : null;
     const hasAiResult: boolean = !!aiAnalysis && !!(
-      aiAnalysis.category || aiAnalysis.tags || aiAnalysis.description
+      aiAnalysis.category || aiAnalysis.gender || aiAnalysis.tags ||
+      aiAnalysis.color || aiAnalysis.description
     );
+    const analysisSource: ImageAnalysisSource | '' = hasAiResult &&
+      isImageAnalysisSource(String(body.analysisSource || ''))
+      ? body.analysisSource as ImageAnalysisSource
+      : hasAiResult ? 'ai' : '';
+    const analysisReady: boolean = analysisSource === 'manual';
     const [row] = await this.db.insert(garmentAsset).values({
       styleId, name, kind: body.kind, extension, mimeType: body.mimeType, bytes: body.bytes,
       storage: body.storage, filePath: body.storage === 'app' ? body.filePath : '',
@@ -692,10 +752,14 @@ export class LibraryService {
       previewJson: body.preview ? JSON.stringify(body.preview) : null,
       previewError: body.previewError,
       relatedAssetId,
+      aiCategory: hasAiResult ? aiAnalysis.category : '',
+      aiGender: hasAiResult ? aiAnalysis.gender : '',
+      aiColor: hasAiResult ? aiAnalysis.color : '',
       aiTags: hasAiResult ? aiAnalysis.tags : '',
       aiDescription: hasAiResult ? aiAnalysis.description : '',
-      aiStatus: 'pending',
-      aiIndexedAt: null,
+      aiStatus: analysisReady ? 'ready' : 'pending',
+      aiIndexedAt: analysisReady ? new Date() : null,
+      analysisSource,
       createdBy: userId,
       updatedBy: userId,
     }).returning();
@@ -705,7 +769,12 @@ export class LibraryService {
         row.id,
         sha256,
         aiAnalysis,
+        0,
+        analysisReady ? 'confirmed' : 'success',
       );
+    }
+    if (analysisReady && syncStyleFields && body.syncStyleFields !== false && aiAnalysis) {
+      await this.syncStyleFromAnalyses(userId, styleId, [aiAnalysis]);
     }
     if (touchStyle) {
       await this.db.update(garmentStyle).set({ updatedAt: new Date(), updatedBy: userId })
@@ -741,6 +810,7 @@ export class LibraryService {
             refreshIndex: false,
             styleExists: true,
             touchStyle: false,
+            syncStyleFields: false,
           },
         );
         items.push({
@@ -768,6 +838,16 @@ export class LibraryService {
     const failed: number = items.length - succeeded;
     if (succeeded) {
       try {
+        const manualAnalyses: ImageAnalysis[] = body.items.flatMap((input) =>
+          input.analysisSource === 'manual' &&
+          input.syncStyleFields !== false &&
+          input.aiAnalysis
+            ? [normalizeImageAnalysis(input.aiAnalysis)]
+            : [],
+        );
+        if (manualAnalyses.length) {
+          await this.syncStyleFromAnalyses(userId, styleId, manualAnalyses);
+        }
         await this.db.update(garmentStyle).set({
           updatedAt: new Date(),
           updatedBy: userId,
@@ -1040,18 +1120,37 @@ export class LibraryService {
       throw new BadRequestException('只有图片资料需要确认 AI 标签');
     }
     const analysis = normalizeImageAnalysis({
+      category: body.category,
+      gender: body.gender,
       tags: body.tags,
+      color: body.color,
       description: body.description,
     });
-    if (body.action === 'confirm' && !analysis.tags && !analysis.description) {
-      throw new BadRequestException('请至少保留一个标签或一段描述');
+    if (
+      body.action === 'confirm' &&
+      !analysis.category &&
+      !analysis.gender &&
+      !analysis.tags &&
+      !analysis.color &&
+      !analysis.description
+    ) {
+      throw new BadRequestException('请至少保留一个图片字段');
     }
     const confirmed: boolean = body.action === 'confirm';
+    const analysisSource: ImageAnalysisSource | '' = confirmed
+      ? body.analysisSource === 'manual'
+        ? 'manual'
+        : isImageAnalysisSource(asset.analysisSource) ? asset.analysisSource : 'ai'
+      : '';
     const [saved] = await this.db.update(garmentAsset).set({
+      aiCategory: confirmed ? analysis.category : '',
+      aiGender: confirmed ? analysis.gender : '',
+      aiColor: confirmed ? analysis.color : '',
       aiTags: confirmed ? analysis.tags : '',
       aiDescription: confirmed ? analysis.description : '',
       aiStatus: confirmed ? 'ready' : 'ignored',
       aiIndexedAt: confirmed ? new Date() : null,
+      analysisSource,
       updatedAt: new Date(),
       updatedBy: userId,
     }).where(eq(garmentAsset.id, assetId)).returning();
@@ -1072,6 +1171,9 @@ export class LibraryService {
           error instanceof Error ? error.message : String(error)
         }`,
       );
+    }
+    if (confirmed && body.syncStyleFields !== false) {
+      await this.syncStyleFromAnalyses(userId, styleId, [analysis]);
     }
     await this.refreshStyleAiIndex(styleId);
     await this.workspace.record(

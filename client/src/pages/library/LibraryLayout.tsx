@@ -22,7 +22,7 @@ export const LibraryLayout: React.FC = () => {
       <div className="archive-header-inner">
         <Link to="/" className="workspace-brand">
           <span className="workspace-mark">H</span>
-          <strong>汇黎服饰</strong>
+          <strong>服装业务</strong>
         </Link>
         <nav className="workspace-primary-nav" aria-label="主导航">
           <Link

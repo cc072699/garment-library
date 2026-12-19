@@ -1,7 +1,7 @@
-# 服装业务服装资料中心 · 架构与数据流转审计
+﻿# 服装业务服装资料中心 · 架构与数据流转审计
 
 - **审计日期**：2026-11-06
-- **环境**：客户租户 `icnokrxuxiqu.feishu.link`，妙搭应用 `app_17hgha7vgmc`（客户 CLI `--profile 旧部署标识（见源码） --as user`）
+- **环境**：客户租户 `<your-tenant>.feishu.link`，妙搭应用 `<YOUR_APP_ID>`（客户 CLI `--profile 旧部署标识（见源码） --as user`）
 - **代码基线**：本地 `sprint/default` HEAD `2860099`，工作区干净；线上最近发布提交 `af48e40`（release `7704884776528989126`，finished）
 - **审计方式**：源码通读 + 线上只读 SQL + 线上日志/指标 + 本地测试与类型检查
 - **变更声明**：本次审计未修改任何代码、数据库数据或线上配置；仅新增本审计文档。所有线上查询均为只读 SELECT。审计后的代码优化见 [`OPTIMIZATION-2026-11-06.md`](./OPTIMIZATION-2026-11-06.md)。

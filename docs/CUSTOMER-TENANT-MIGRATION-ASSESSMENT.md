@@ -1,4 +1,4 @@
-# 业务服装资料库：客户飞书租户迁移评估
+﻿# 业务服装资料库：客户飞书租户迁移评估
 
 日期：2026-11-06
 
@@ -19,7 +19,7 @@
 
 2026-11-06 已开始在客户租户执行迁移：
 
-- 客户妙搭应用：`app_17hgha7vgmc`
+- 客户妙搭应用：`<YOUR_APP_ID>`
 - 应用名称：`服装资料中心`
 - 客户应用类型：`full_stack`
 - 客户代码目录：`C:\Users\陈超华\Documents\ChatGPT\服装业务项目开发\旧部署标识（见源码）`
@@ -42,8 +42,8 @@
 
 | 项目 | 个人验证环境 | 客户环境 |
 | --- | --- | --- |
-| 飞书租户域名 | `next-cloud.feishu.link` | `icnokrxuxiqu.feishu.link` |
-| 妙搭应用 | `app_17h3ncd91fn` | `app_17hgha7vgmc` |
+| 飞书租户域名 | `next-cloud.feishu.link` | `<your-tenant>.feishu.link` |
+| 妙搭应用 | `<YOUR_APP_ID>` | `<YOUR_APP_ID>` |
 | Git 仓库 | 个人妙搭应用仓库 | 需要创建客户应用专属仓库 |
 | 数据库 | 个人应用的 dev/online PostgreSQL | 客户应用新建数据库 |
 | 文件存储 | 个人应用的私有对象存储 | 客户应用重新上传 |
@@ -51,10 +51,10 @@
 
 客户租户已有两套应用：
 
-- `app_17hehnq30t9`：WhatsApp 飞书业务助手
-- `app_17hccc2e7pg`：生产协同工作台
+- `<YOUR_APP_ID>`：WhatsApp 飞书业务助手
+- `<YOUR_APP_ID>`：生产协同工作台
 
-服装资料库已创建为独立应用 `app_17hgha7vgmc`，未复用上述应用的数据表或对象存储。
+服装资料库已创建为独立应用 `<YOUR_APP_ID>`，未复用上述应用的数据表或对象存储。
 
 当前源码基线：
 

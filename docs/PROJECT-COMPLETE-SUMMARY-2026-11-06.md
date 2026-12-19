@@ -1,4 +1,4 @@
-# 服装业务服装资料中心项目完整总结
+﻿# 服装业务服装资料中心项目完整总结
 
 > 文档生成日期：2026-11-06
 > 总结范围：从最初需求、方案讨论、MVP 开发、多轮重构、AI 找款、MOCK 数据、PRJ 预览研究，到客户飞书租户迁移、发布和当前线上状态。
@@ -66,8 +66,8 @@ ERP 款号建立唯一款式主档
 
 | 项目 | 当前值 |
 | --- | --- |
-| 客户租户域名 | `icnokrxuxiqu.feishu.link` |
-| 妙搭应用 | `app_17hgha7vgmc` |
+| 客户租户域名 | `<your-tenant>.feishu.link` |
+| 妙搭应用 | `<YOUR_APP_ID>` |
 | 应用名称 | `服装资料中心` |
 | 应用类型 | `full_stack` |
 | 线上地址 | <[原部署地址省略]> |
@@ -105,7 +105,7 @@ ERP 款号建立唯一款式主档
 
 最初需求入口：
 
-<https://next-cloud.feishu.cn/docx/VsgKdILnUoOasWxHizVcpRx6nre>
+<<YOUR_FEISHU_DOC_URL>>
 
 最初的用户输入文件：
 
@@ -812,7 +812,7 @@ DXF 使用现有二维预览：
 | 项目 | 值 |
 | --- | --- |
 | 域名 | `next-cloud.feishu.link` |
-| 应用 | `app_17h3ncd91fn` |
+| 应用 | `<YOUR_APP_ID>` |
 | 代码分支 | `sprint/default` |
 | 迁移基线提交 | `ae917827ab8d8b38b997df39b9f45ff96a429c97` |
 
@@ -821,8 +821,8 @@ DXF 使用现有二维预览：
 | 项目 | 值 |
 | --- | --- |
 | CLI profile | `旧部署标识（见源码）` |
-| 域名 | `icnokrxuxiqu.feishu.link` |
-| 应用 | `app_17hgha7vgmc` |
+| 域名 | `<your-tenant>.feishu.link` |
+| 应用 | `<YOUR_APP_ID>` |
 | 客户本地目录 | `C:\Users\陈超华\Documents\ChatGPT\服装业务项目开发\旧部署标识（见源码）` |
 
 ### 12.2 迁移流程
